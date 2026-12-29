@@ -48,7 +48,7 @@
             queued = false;
             const far = root.scrollHeight - innerHeight;
             const p = far > 0 ? Math.min(1, Math.max(0, scrollY / far)) : 0;
-            const x = p * (root.clientWidth - 22);
+            const x = p * (root.clientWidth - 28);
             line.style.transform = `scaleX(${p})`;
             ball.style.transform = `translateX(${x}px) rotate(${x / 11}rad)`;
             run.classList.toggle('is-on', scrollY > 8);

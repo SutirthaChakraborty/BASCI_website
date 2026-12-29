@@ -104,6 +104,7 @@
         box.className = 'lightbox';
         box.setAttribute('aria-label', 'Photo viewer');
         const img = document.createElement('img');
+        img.alt = '';
         const bar = document.createElement('div');
         bar.className = 'lightbox__bar';
         const text = document.createElement('p');
