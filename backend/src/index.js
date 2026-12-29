@@ -5,6 +5,7 @@ import * as open from './public.js';
 import * as admin from './admin.js';
 import { insights } from './insights.js';
 import { findPlaces } from './places.js';
+import { moved, page } from './site.js';
 import { addWeekly, daysOff, getWeekly, saveWeekly } from './weekly.js';
 import * as polls from './polls.js';
 import * as records from './records.js';
@@ -110,10 +111,12 @@ const routes = [
 
 async function handle(request, env) {
   const url = new URL(request.url);
+  const elsewhere = moved(request, url);
+  if (elsewhere) return elsewhere;
   if (url.pathname === '/demo-checkout') return open.demoCheckout({ request, env, url });
   if (url.pathname === '/api/sumup-webhook' && request.method === 'POST') return open.sumupWebhook({ request, env });
   if (url.pathname.startsWith('/g/')) return sharePage({ env, url });
-  if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+  if (!url.pathname.startsWith('/api/')) return page(request, env, url);
 
   const route = routes.find((r) => r.method === request.method && r.re.test(url.pathname));
   let user = null;

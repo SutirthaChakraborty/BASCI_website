@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'no
 import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
-const PUBLIC = ['index.html', 'admin.html', 'club-admin.html', 'css', 'js', 'pages', 'assets'];
+const PUBLIC = ['index.html', 'admin.html', 'club-admin.html', 'robots.txt', 'sitemap.xml', 'css', 'js', 'pages', 'assets'];
 mkdirSync(dist, { recursive: true });
 const changed = (from) => {
   if (from.endsWith('.DS_Store')) return false;

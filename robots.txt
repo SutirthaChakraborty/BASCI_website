@@ -1,0 +1,8 @@
+User-agent: *
+Disallow: /api/
+Disallow: /g/
+Disallow: /club-admin
+Disallow: /admin
+Disallow: /pages/payment
+
+Sitemap: https://www.bascisports.com/sitemap.xml

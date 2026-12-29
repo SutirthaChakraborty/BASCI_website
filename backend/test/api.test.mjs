@@ -1,7 +1,7 @@
 // End-to-end tests against a real local Worker + database, with a stand-in for SumUp's API.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -92,6 +92,21 @@ test('admin data needs a valid login', async () => {
   const h = { 'cf-connecting-ip': '9.9.9.9' }; let s;
   for (let i = 0; i < 9; i++) s = (await api('POST', '/api/admin/login', { password: 'no' }, h)).status;
   assert.equal(s, 429, 'guessing is limited');
+});
+test('the club’s own address: one home, old links still work, and a missing page says so', async () => {
+  // as the live site sees a visitor to bascisports.com without www
+  const as = (host, path, method = 'GET') => new Promise((done, fail) => { const q = request({ host: '127.0.0.1', port: PORT, path, method, headers: { host, accept: 'text/html' } }, (r) => { let b = ''; r.on('data', (d) => (b += d)); r.on('end', () => done({ status: r.statusCode, to: r.headers.location, body: b })); }); q.on('error', fail); q.end(); });
+  assert.deepEqual(await as('bascisports.com', '/pages/play.html?x=1#y').then((r) => [r.status, r.to]), [301, 'https://www.bascisports.com/pages/play.html?x=1']);
+  assert.deepEqual(await as('bascisports.com', '/api/book', 'POST').then((r) => [r.status, r.to]), [308, 'https://www.bascisports.com/api/book']);
+  assert.equal((await as('www.bascisports.com', '/')).status, 200); assert.equal((await as('www.bascisports.com', '/api/plans')).status, 200);
+  for (const [old, now] of [['/team-3', 'team'], ['/pricing-plans/list', 'join'], ['/plan-customization', 'join'], ['/book-online', 'play'], ['/service-page/weekly-football', 'play'], ['/event-details-registration/badminton-tournament', 'events'], ['/general-clean-1', 'gallery'], ['/projects-8', 'gallery'], ['/english-privacy-policy', 'privacy'], ['/english-refund-policy', 'contact']]) {
+    const r = await api('GET', old); assert.deepEqual([r.status, r.headers.get('location')], [301, `${BASE}/pages/${now}.html`], old);
+    assert.equal((await fetch(BASE + old)).status, 200, old);
+  }
+  const gone = await fetch(BASE + '/no-such-page<b>', { headers: { accept: 'text/html' } }); assert.equal(gone.status, 404); const text = await gone.text(); assert.ok(text.includes('We can’t find that page') && !text.includes('<b>'));
+  assert.equal((await fetch(BASE + '/no-such.js')).status, 404); assert.equal((await api('GET', '/api/nothing')).status, 404);
+  for (const p of ['/', '/pages/play.html', '/pages/team', '/club-admin.html', '/css/main.css', '/js/today.js', '/assets/images/logo.png', '/sitemap.xml']) assert.equal((await fetch(BASE + p)).status, 200, p);
+  assert.match(await (await fetch(BASE + '/robots.txt')).text(), /Disallow: \/api\//);
 });
 test('secrets and backend files are never served', async () => {
   for (const p of ['/.dev.vars', '/backend/.dev.vars', '/backend/private/import.sql', '/backend/src/index.js', '/.git/config']) assert.equal((await fetch(BASE + p)).status, 404, p);
