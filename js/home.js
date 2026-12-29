@@ -51,29 +51,35 @@
 
     /* ---------- Hero: today, and a clock running down to the next bookable game ---------- */
     const needs = (g) => (g.players.length >= g.needed ? 'We have enough players and are booking the pitch.' : `Sign-ups are open: ${g.players.length} of the ${g.needed} players we need so far.`);
-    function hero(list) {
+    let clock = 0;
+    function hero(list, games) {
+        const board = $('#heroBoard'), join = $('#heroJoin');
+        clearInterval(clock); // drawn again when the games change
+        board.replaceChildren();
+        board.hidden = true;
+        join.href = 'pages/play.html';
+        join.textContent = 'Join the next game';
         const live = list.find((s) => s.game && T.at(s.game.starts_at) <= T.now())?.game;
         const next = list.filter((s) => s.game && T.at(s.game.starts_at) > T.now()).sort((a, b) => a.game.starts_at.localeCompare(b.game.starts_at))[0]?.game;
         const today = T.say(T.day, { weekday: 'long', day: 'numeric', month: 'long' });
-        const big = (window.CLUB_EVENTS || []).find((e) => e.on === T.day); // a tournament or a club night beats an ordinary week
+        const event = (games || []).find((g) => g.event && g.starts_at.slice(0, 10) === T.day);
+        const big = (window.CLUB_EVENTS || []).find((e) => e.on === T.day) || (event && { title: event.title, from: [event.starts_at.slice(11)], where: event.venue }); // a tournament or a club night beats an ordinary week
         const first = list[0];
         $('#heroToday').textContent = big ? `${today}. It’s the day of the ${big.title}${big.from?.[0] ? `, from ${big.from[0]}` : ''}${big.where ? ` at ${big.where}` : ''}.`
             : live ? `${today}. We’re playing right now at ${live.venue}, until ${live.ends_at.slice(11)}.`
                 : first ? `${today}. Next up: ${first.title.replace('Coached', 'coached')}, ${nice(first.on)}${first.game ? ` at ${first.game.starts_at.slice(11)}` : ''}, ${first.where}.${first.game && !first.game.confirmed ? ` ${needs(first.game)}` : ''}` : `${today}.`;
         if (!next) return;
-        const join = $('#heroJoin');
         if (next.open && next.taken < next.capacity) { join.href = `pages/play.html#book=${next.id}`; join.textContent = `${next.confirmed ? 'Join' : 'Register for'} ${T.daysTo(next.starts_at) < 7 ? `${T.say(next.starts_at, { weekday: 'long' })}’s` : 'the next'} game`; }
 
-        const board = $('#heroBoard');
         const cells = ['days', 'hours', 'minutes', 'seconds'].map((unit) => { const b = h('b', {}, '00'); return { b, box: h('span', {}, b, unit) }; });
         const tick = () => {
             const s = Math.max(0, Math.floor((T.at(next.starts_at) - T.now()) / 1000));
             [Math.floor(s / 86400), Math.floor(s / 3600) % 24, Math.floor(s / 60) % 60, s % 60].forEach((v, i) => { const t = String(v).padStart(2, '0'); if (cells[i].b.textContent === t) return; cells[i].b.textContent = t; if (!calm && !document.hidden) cells[i].b.animate([{ transform: 'translateY(-22%) skewX(-8deg)', opacity: .35 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: 'ease-out' }); });
-            if (s === 0) { clearInterval(timer); location.reload(); }
+            if (s === 0) { clearInterval(clock); location.reload(); }
         };
         board.append(h('p', {}, `${T.say(next.starts_at, { weekday: 'long' })}’s ${next.confirmed ? 'kick-off' : 'planned kick-off'} in`), h('div', { class: 'clock', 'aria-hidden': 'true' }, cells.map((c) => c.box)));
         board.hidden = false;
-        const timer = setInterval(tick, 1000);
+        clock = setInterval(tick, 1000);
         tick();
     }
 
@@ -241,6 +247,7 @@
         });
         phone.addEventListener('change', () => { mine = null; draw(); });
         draw();
+        return (fresh) => { const was = on; list = fresh; on = list.find((s) => s.game && s.game.id === was.game?.id) || list.find((s) => s.title === was.title) || list[0]; draw(); };
     }
 
     /* ---------- More than football: one door open at a time ---------- */
@@ -382,11 +389,6 @@
     for (const part of [shot, depth, doors, year, penalty]) {
         try { part(); } catch (err) { console.error(`BASCI: ${part.name} failed`, err); }
     }
-    /* Tournaments and other events that are open for sign-up */
-    function openEvents(games) {
-        const list = (games || []).filter((g) => g.event && g.open && g.taken < g.capacity).slice(0, 3);
-        $('#openEvents').append(...list.map((g) => h('p', { class: 'ask-strip' }, h('strong', {}, g.title), ` ${T.say(g.starts_at, { weekday: 'long', day: 'numeric', month: 'long' })}, ${g.venue}. ${g.capacity - g.taken} places left. `, h('a', { href: `pages/play.html#book=${g.id}` }, g.price_cents ? 'Sign up and pay' : 'Sign up'))));
-    }
     /* Dates the club is asking about */
     fetch('/api/polls').then((r) => (r.ok ? r.json() : [])).then((list) => {
         if (!Array.isArray(list) || !list.length) return;
@@ -395,7 +397,8 @@
         $('#askFree').append(h('strong', {}, `Are you free for ${p.title}?`), ` ${say}. `, h('a', { href: 'pages/play.html#polls' }, list.length > 1 ? `Answer this and ${list.length - 1} more` : 'Tell us if you can come'));
         $('#askFree').hidden = false;
     }).catch(() => { /* no booking service here */ });
-    T.games().then((games) => { openEvents(games); const list = sessions(games); hero(list); spots(list); }).catch((err) => console.error('BASCI: games failed', err));
+    let redraw = null;
+    T.live((games) => { const list = sessions(games); hero(list, games); if (redraw) redraw(list); else redraw = spots(list); });
     // left open overnight? show the new day
     document.addEventListener('visibilitychange', () => {
         const now = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Dublin' }).slice(0, 10);

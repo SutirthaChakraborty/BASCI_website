@@ -122,3 +122,10 @@ details.more { border-top: 1px solid var(--line); padding-top: 6px; } details.mo
 .grid-days .was { background: #dff2e3; color: #0b5a1c; font-weight: 700; } .grid-days .missed { background: #fbe4e5; color: #8c1a25; }
 @media (max-width: 720px) { .top nav { gap: 0; } .top nav button { padding: 7px 11px; } }
 .panel .fields textarea { font-weight: 400; }
+.roles { width: 100%; border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .roles legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+.login .roles label { position: relative; display: block; } .roles input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; } .roles span { display: grid; align-content: center; height: 100%; min-height: 64px; padding: 8px 12px; border: 1px solid #8d958f; border-radius: 10px; } .roles small { font-weight: 400; color: var(--ink2); }
+.roles :checked + span { border-color: var(--green); background: var(--green-soft); box-shadow: inset 0 0 0 1px var(--green); } .roles :focus-visible + span { outline: 3px solid #d4a012; outline-offset: 2px; }
+.who-face { display: block; width: 40px; flex: none; } .who-face .face--letter { font-size: 1.125rem; }
+.panel .profile { border-top: 1px solid var(--line); padding-top: 16px; font-size: 14px; } .panel .profile .club-check { font-weight: 400; } .panel .profile .btn { border: 1px solid #b9c1bb; border-radius: 8px; background: #fff; } .panel .profile .club-link { font-size: 14px; }
+a.button.primary { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; } a.button.primary:hover { background: #124a1f; } .panel .fields label[hidden] { display: none; }
+@media (max-width: 720px) { .top__links { flex-wrap: wrap; row-gap: 4px; } .top__links #who { flex-basis: 100%; } }

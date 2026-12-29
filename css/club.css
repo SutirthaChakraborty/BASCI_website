@@ -155,3 +155,21 @@ button.shirt[aria-pressed=true] { border-color: #d9f23c; background: rgba(0,0,0,
 .ask__who { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
 .ticket__kind { font-weight: 700; color: var(--turf); } .ticket__about { max-width: 60ch; white-space: pre-line; }
 .club-form label[hidden] { display: none !important; }
+/* Member details and avatars */
+.face { display: block; width: 100%; height: auto; aspect-ratio: 1; border-radius: 50%; object-fit: cover; }
+.face--letter { display: grid; place-items: center; container-type: inline-size; background: #0f6b3a; color: #fff; font: 850 2.5rem/1 var(--font-primary); }
+.face--letter[style*="1"] { background: #25327a; } .face--letter[style*="2"] { background: #9d2a0b; } .face--letter[style*="3"] { background: #5f6d00; }
+.profile { display: grid; gap: 20px; min-width: 0; color: inherit; } .profile strong { display: block; font-weight: 700; } .profile small { display: block; font-weight: 400; }
+.profile__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: end; } .profile__set { grid-column: 1 / -1; display: grid; gap: 6px; } .profile__date { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; }
+.profile__grid > label { display: grid; gap: 6px; font-weight: 700; } .profile__grid :is(input, select) { width: 100%; min-width: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.club-form label.chip, .chip { position: relative; display: block; } .chip input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.chip span { display: grid; place-items: center; min-height: 44px; padding: 4px 18px; border: 1.5px solid #7d8a83; border-radius: 6px; font-weight: 700; } .chip :checked + span { background: #0d1f17; border-color: #0d1f17; color: #d9f23c; } .chip :focus-visible + span { outline: 3px solid var(--focus, #3b57d6); outline-offset: 2px; }
+.avatar { display: grid; gap: 4px; } .avatar__row { margin-top: 8px; } .avatar__now { width: 96px; } .avatar__now[hidden], .avatar__edit[hidden] { display: none; }
+.avatar__edit { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; } .avatar__stage { width: 200px; height: 200px; border-radius: 50%; cursor: grab; touch-action: none; box-shadow: 0 0 0 4px #fff, 0 0 0 8px #0f6b3a; margin: 8px; } .avatar__stage:active { cursor: grabbing; }
+.avatar__tools { flex: 1 1 220px; display: grid; gap: 12px; min-width: 0; } .avatar .avatar__zoom { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: center; font-weight: 700; } .avatar__zoom input { min-height: 32px !important; padding: 0 !important; border: 0 !important; accent-color: #0f6b3a; }
+.avatar__styles { display: flex; gap: 10px; } .avatar__style { display: grid; gap: 4px; justify-items: center; padding: 4px; border: 0; background: none; color: inherit; font: 600 .8125rem/1.2 inherit; cursor: pointer; min-height: 0; } .avatar__style canvas { width: 64px; height: 64px; border-radius: 50%; outline: 3px solid transparent; outline-offset: 2px; } .avatar__style[aria-pressed="true"] canvas { outline-color: #0f6b3a; } .avatar__style:hover { background: none; }
+.avatar__buttons { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 10px; } .sr-file { position: absolute; width: 1px !important; height: 1px !important; min-height: 0 !important; opacity: 0; pointer-events: none; }
+.my-card__details { background: #fff; color: var(--ink); border-radius: 6px; padding: 18px; display: grid; gap: 18px; --act: var(--ink); --act-fg: var(--chalk); } .my-card__details .club-link { color: var(--turf); } .my-card__me { display: flex; align-items: center; gap: 16px; } .my-card__me .face { width: 72px; flex: none; }
+.share { display: inline-flex; align-items: center; gap: 8px; } .share svg { width: 20px; height: 20px; flex: none; }
+.club-link.share { text-decoration: none; } .club-link.share span { text-decoration: underline; text-underline-offset: 4px; }

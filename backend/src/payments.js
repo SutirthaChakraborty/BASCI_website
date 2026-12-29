@@ -1,5 +1,6 @@
 import { HttpError, addDays, addYear, all, dmy, euro, id, irishNow, isLocal, notify, now, settings, today } from './util.js';
 import { createCheckout, getCheckout } from './sumup.js';
+import { profileWork } from './profile.js';
 
 const CHECKOUT_MINUTES = 30; // SumUp's hosted page lasts 30 minutes
 const HOLD_MINUTES = 35;
@@ -125,6 +126,12 @@ export async function fulfil(env, paymentId, transactionId = null) {
   if (p.kind === 'membership') {
     const [start, end] = await nextTerm(db, p.person_id, today());
     work.push(db.prepare(`UPDATE memberships SET status = 'active', starts_on = ?2, ends_on = ?3 WHERE payment_id = ?1 AND ${unpaid}`).bind(p.id, start, end));
+    const m = await db.prepare('SELECT details FROM memberships WHERE payment_id = ?').bind(p.id).first();
+    if (m?.details) {
+      const { own, ...profile } = JSON.parse(m.details);
+      // Someone who only typed a known email can add what is missing, but not change what is there.
+      work.push(...profileWork(db, p.person_id, profile, { onlyBlanks: !own }), db.prepare('UPDATE memberships SET details = NULL WHERE payment_id = ?').bind(p.id));
+    }
   }
   if (p.wallet) {
     work.push(db.prepare(`INSERT INTO ledger SELECT ?2, person_id, amount_cents, 'payment', NULL, id, 'Paid online: ' || description, ?3, ?4 FROM payments WHERE id = ?1 AND status IN ('pending','expired')`).bind(p.id, id(), today(), now()));
@@ -146,6 +153,7 @@ export async function fulfil(env, paymentId, transactionId = null) {
 
 export const expire = (db, paymentId) => db.batch([
   ...['bookings', 'memberships', 'orders'].map((t) => db.prepare(`UPDATE ${t} SET status = 'cancelled' WHERE payment_id = ? AND status = 'pending'`).bind(paymentId)),
+  db.prepare('UPDATE memberships SET details = NULL WHERE payment_id = ?').bind(paymentId), // never paid, so not kept
   db.prepare(`UPDATE payments SET status = 'expired' WHERE id = ? AND status = 'pending'`).bind(paymentId),
 ]);
 

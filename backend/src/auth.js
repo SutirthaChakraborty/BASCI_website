@@ -22,9 +22,13 @@ function configured(env) {
   }
 }
 
-/* Staff: one admin password, plus a generated code for each manager. */
-// Manager codes are long and random, so a keyed hash is enough to store them safely.
+/* Staff: the Super Admin's password, plus a separate password for each Captain/Coach login. */
+// Only a hash keyed with the server's secret is stored, so the database alone gives no password away.
 export const codeHash = (env, code) => hmac(env.SESSION_SECRET, `manager:${code}`);
+export async function isAdminPassword(env, given) {
+  const [a, b] = await Promise.all([hmac(env.SESSION_SECRET, given), hmac(env.SESSION_SECRET, env.ADMIN_PASSWORD)]);
+  return same(a, b);
+}
 export function newCode() {
   const letters = 'abcdefghjkmnpqrstuvwxyz23456789';
   const s = [...crypto.getRandomValues(new Uint8Array(20))].map((b) => letters[b % letters.length]).join('');
@@ -33,10 +37,10 @@ export function newCode() {
 export async function signIn(env, given) {
   configured(env);
   const code = String(given ?? '').trim();
-  const [a, b] = await Promise.all([hmac(env.SESSION_SECRET, code), hmac(env.SESSION_SECRET, env.ADMIN_PASSWORD)]);
-  if (same(a, b)) return { role: 'admin', id: 'admin' };
-  const m = await env.DB.prepare('SELECT id FROM staff WHERE code_hash = ?').bind(await codeHash(env, code.toLowerCase())).first();
-  return m ? { role: 'manager', id: m.id } : null;
+  if (await isAdminPassword(env, code)) return { role: 'admin', id: 'admin' };
+  // Codes the server made up can be typed in capitals; a password someone chose must match exactly.
+  const m = await env.DB.prepare('SELECT id FROM staff WHERE code_hash IN (?, ?)').bind(await codeHash(env, code), await codeHash(env, code.toLowerCase())).first();
+  return m ? { role: 'captain', id: m.id } : null;
 }
 // The admin password is part of the signing key, so changing it signs everyone out.
 const staffMac = (env, body) => hmac(`${env.SESSION_SECRET}:${env.ADMIN_PASSWORD}`, `staff:${body}`);
@@ -47,12 +51,12 @@ export async function staffCookie(env, user, secure) {
 export const clearCookie = 'basci_staff=; Path=/api; HttpOnly; SameSite=Strict; Max-Age=0';
 export async function readStaff(request, env) {
   configured(env);
-  const m = (request.headers.get('cookie') || '').match(/(?:^|;\s*)basci_staff=((\d+)\.(admin|manager)\.([\w-]+))\.([0-9a-f]{64})(?:;|$)/);
+  const m = (request.headers.get('cookie') || '').match(/(?:^|;\s*)basci_staff=((\d+)\.(admin|captain)\.([\w-]+))\.([0-9a-f]{64})(?:;|$)/);
   if (!m || Number(m[2]) < Date.now() || !same(m[5], await staffMac(env, m[1]))) throw new HttpError(401, 'Please sign in.');
-  if (m[3] === 'admin') return { role: 'admin', name: 'Admin' };
-  const row = await env.DB.prepare('SELECT name FROM staff WHERE id = ?').bind(m[4]).first(); // removed managers lose access at once
+  if (m[3] === 'admin') return { role: 'admin', name: 'Super Admin' };
+  const row = await env.DB.prepare('SELECT name FROM staff WHERE id = ?').bind(m[4]).first(); // a removed login, or an old password, stops working at once
   if (!row) throw new HttpError(401, 'Please sign in.');
-  return { role: 'manager', name: row.name };
+  return { role: 'captain', name: row.name };
 }
 
 /* Players: a private link instead of a password. */

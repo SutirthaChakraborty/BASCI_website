@@ -1,6 +1,6 @@
 (() => {
     'use strict';
-    const { el, api, euro, day, time, pitch, map, POSITIONS } = window.Club;
+    const { el, api, euro, day, time, pitch, map, gameLink, whatsapp, profile, face, birthday, GENDERS, SPORTS, MONTHS, POSITIONS } = window.Club;
     const { columns, legend, bars } = window.ClubCharts;
     const $ = (id) => document.getElementById(id);
     const view = $('view');
@@ -14,7 +14,7 @@
     const shift = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
     const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
     let user = null;
-    const isAdmin = () => user.role === 'admin';
+    const isAdmin = () => user.role === 'admin'; // the Super Admin; anyone else here is a Captain/Coach, who runs games and events only
     const admin = async (method, path, data) => {
         try { return await api(method, '/admin' + path, data ?? (method === 'POST' ? {} : undefined)); } catch (e) { if (e.status === 401) showLogin(); throw e; }
     };
@@ -25,7 +25,7 @@
         e.preventDefault();
         $('loginError').textContent = '';
         try {
-            await api('POST', '/admin/login', { password: new FormData(e.target).get('password') });
+            await api('POST', '/admin/login', Object.fromEntries(new FormData(e.target)));
             e.target.reset();
             await start();
         } catch (err) { $('loginError').textContent = err.offline ? 'Club Admin only works where the booking service is running.' : err.message; }
@@ -66,7 +66,7 @@
             el('div', { cls: 'fields' }, (() => { const made = (list) => list.map((f) => {
                 const attrs = { name: f.name, required: f.required !== false };
                 const input = f.options ? select(attrs, f.options, f.value ?? f.options[0]?.[0])
-                    : f.type === 'area' ? el('textarea', { ...attrs, rows: f.rows || 9, placeholder: f.placeholder }) : el('input', { ...attrs, type: ['money', 'number'].includes(f.type) ? 'number' : f.type || 'text', min: f.type === 'money' ? f.min ?? 0 : f.min, max: f.max, step: f.type === 'money' ? '0.01' : f.step, list: f.suggest ? `list-${f.name}` : null, autocomplete: f.suggest ? 'off' : null, placeholder: f.placeholder });
+                    : f.type === 'area' ? el('textarea', { ...attrs, rows: f.rows || 9, placeholder: f.placeholder }) : el('input', { ...attrs, type: ['money', 'number'].includes(f.type) ? 'number' : f.type || 'text', min: f.type === 'money' ? f.min ?? 0 : f.min, max: f.max, step: f.type === 'money' ? '0.01' : f.step, list: f.suggest ? `list-${f.name}` : null, autocomplete: f.type === 'password' ? 'new-password' : f.suggest ? 'off' : null, placeholder: f.placeholder });
                 if (!f.options && f.value !== undefined && f.value !== null) input.value = f.type === 'money' ? (f.value / 100).toFixed(2) : f.value;
                 inputs[f.name] = input;
                 if (f.type === 'hidden') return input;
@@ -278,10 +278,11 @@
         async ({ confirmed, ...v }) => { await admin('POST', '/sessions', { ...sessionData(v), confirmed: confirmed === 'yes' }); if (after) await after(); done(confirmed === 'yes' ? 'Game added.' : 'Game added. Players can now register.'); }, 'Add game');
     }
     /* ---------- Events ---------- */
-    const EVENTS = { tournament: 'Tournament', women: 'Women’s event', social: 'Social night or meet-up', badminton: 'Badminton', cricket: 'Cricket', hike: 'Hike or trip', other: 'Something else' };
+    const EVENTS = { tournament: 'Tournament', women: 'Women’s event', social: 'Meet and greet or social night', badminton: 'Badminton', cricket: 'Cricket', hike: 'Hike or trip', other: 'Something else' };
+    const kindOf = (s) => s.event_label || EVENTS[s.event];
     const eventSport = (v) => (v.event === 'badminton' ? 'badminton' : v.event === 'tournament' ? v.sport || 'football' : 'other');
     const eventFields = (s = {}) => [
-        { name: 'event', label: 'What kind of event?', options: Object.entries(EVENTS), value: s.event || 'tournament', full: true }, { name: 'title', label: 'Name', value: s.title, full: true, placeholder: 'BASCI One Day Tournament' },
+        { name: 'event', label: 'What kind of event?', options: Object.entries(EVENTS), value: s.event || 'tournament', full: true }, { name: 'event_label', label: 'What is it called?', value: s.event_label, required: false, full: true, placeholder: 'Quiz night, workshop, charity run…' }, { name: 'title', label: 'Name', value: s.title, full: true, placeholder: 'BASCI One Day Tournament' },
         { name: 'day', label: 'Date', type: 'date', value: s.starts_at?.slice(0, 10), full: true }, { name: 'start', label: 'Starts', type: 'time', value: s.starts_at?.slice(11) }, { name: 'end', label: 'Ends', type: 'time', value: s.ends_at?.slice(11) },
         { name: 'venue', label: 'Place', value: s.venue, full: true, placeholder: 'Type a name, an Eircode, or paste a map link' }, { name: 'price_cents', label: 'Price for each person (€)', type: 'money', value: s.price_cents ?? 0, hint: '0 means free. Everyone pays when they sign up. Members get their discount.' },
         { name: 'capacity', label: 'How many can come', type: 'number', min: 1, max: 200, value: s.capacity || 50 }, { name: 'about', label: 'What people should know (optional)', type: 'area', rows: 4, required: false, value: s.about, full: true, placeholder: 'Teams, food, what to bring…' },
@@ -290,23 +291,25 @@
         { name: 'eircode', label: 'Eircode', value: s.eircode, required: false, more: true }, { name: 'map_url', label: 'Map link', value: s.map_url, required: false, more: true, full: true }, { name: 'lat', type: 'hidden', value: s.lat, required: false }, { name: 'lng', type: 'hidden', value: s.lng, required: false },
     ];
     const eventData = (v) => sessionData({ ...v, sport: eventSport(v), pricing: 'fixed' });
-    const addEvent = (preset = {}, after = null) => gameForm('Add an event', [...eventFields(preset), { name: 'confirmed', label: 'Is it definitely happening?', options: [['yes', 'Yes, it’s on'], ['no', 'Not yet, see who signs up']], full: true }],
-        async ({ confirmed, ...v }) => { await admin('POST', '/sessions', { ...eventData(v), confirmed: confirmed === 'yes' }); if (after) await after(); done('Event added. People can sign up on the website.'); }, 'Add event');
+    /** An event's own kind is only asked for when none of the usual ones fits. */
+    const eventForm = (...args) => { const i = openForm(...args); placePicker(i); const label = i.event_label.closest('label'), sync = () => { label.hidden = i.event.value !== 'other'; }; i.event.addEventListener('change', sync); sync(); };
+    const addEvent = (preset = {}, after = null) => eventForm('Add an event', [...eventFields(preset), { name: 'confirmed', label: 'Is it definitely happening?', options: [['yes', 'Yes, it’s on'], ['no', 'Not yet, see who signs up']], full: true }],
+        async ({ confirmed, ...v }) => { await admin('POST', '/sessions', { ...eventData(v), confirmed: confirmed === 'yes' }); if (after) await after(); done('Event added. It’s on the homepage until it’s over.'); }, 'Add event', 'It’s highlighted on the website from now until it ends, and people sign up and pay there.');
     const got = (s) => (s.expected_cents ? `${euro(s.collected_cents)} of ${euro(s.expected_cents)}` : s.price_cents ? euro(0) : 'Free');
     async function events() {
         const list = (await admin('GET', '/sessions')).filter((s) => s.event);
         const next = list.filter((s) => s.status !== 'cancelled' && s.starts_at.slice(0, 10) >= todayIso()).reverse(), past = list.filter((s) => !next.includes(s));
         const sum = (k, l = list) => l.reduce((n, s) => n + (s[k] || 0), 0);
-        const eventCard = (s) => el('article', { cls: 'game' }, el('div', {}, el('small', { cls: 'muted' }, EVENTS[s.event]), el('h3', {}, s.title), el('p', {}, `${day(s.starts_at, { weekday: 'long', day: 'numeric', month: 'short' })}, ${when(s)}`), el('small', { cls: 'muted' }, s.venue)),
-            el('p', {}, el('b', {}, `${s.players} of ${s.capacity} places taken`), s.confirmed_at ? null : `, ${s.min_players} needed`), s.price_cents ? el('div', {}, el('p', {}, 'Collected ', el('b', {}, got(s))), el('div', { cls: 'meter', 'aria-hidden': 'true' }, el('i', { style: `width:${s.expected_cents ? Math.round(s.collected_cents / s.expected_cents * 100) : 0}%` }))) : el('p', {}, 'Free event'), button('Open', () => openSession(s.id), 'primary'));
+        const eventCard = (s) => el('article', { cls: 'game' }, el('div', {}, el('small', { cls: 'muted' }, kindOf(s)), el('h3', {}, s.title), el('p', {}, `${day(s.starts_at, { weekday: 'long', day: 'numeric', month: 'short' })}, ${when(s)}`), el('small', { cls: 'muted' }, s.venue)),
+            el('p', {}, el('b', {}, `${s.players} of ${s.capacity} places taken`), s.confirmed_at ? null : `, ${s.min_players} needed`), !isAdmin() ? el('p', {}, s.price_cents ? `${euro(s.price_cents)} each` : 'Free event') : s.price_cents ? el('div', {}, el('p', {}, 'Collected ', el('b', {}, got(s))), el('div', { cls: 'meter', 'aria-hidden': 'true' }, el('i', { style: `width:${s.expected_cents ? Math.round(s.collected_cents / s.expected_cents * 100) : 0}%` }))) : el('p', {}, 'Free event'), el('div', { cls: 'bar' }, button('Open', () => openSession(s.id), 'primary'), s.status === 'open' ? whatsapp(invite(s), 'Share', 'button') : null));
         return [
             el('div', { cls: 'bar' }, el('h1', {}, 'Events'), button('Ask who’s free', askForm), button('+ Event', () => addEvent(), 'primary')),
-            el('div', { cls: 'tiles' }, tile('Coming up', next.length), tile('Collected for these', euro(sum('collected_cents', next)), `${euro(sum('expected_cents', next) - sum('collected_cents', next))} still to come in`), tile('People signed up', sum('players', next))),
+            el('div', { cls: 'tiles' }, tile('Coming up', next.length), isAdmin() ? tile('Collected for these', euro(sum('collected_cents', next)), `${euro(sum('expected_cents', next) - sum('collected_cents', next))} still to come in`) : null, tile('People signed up', sum('players', next))),
             card('Coming up', null, next.length ? el('div', { cls: 'games' }, next.map(eventCard)) : el('p', { cls: 'empty' }, 'No events planned. Add a tournament, a social night or anything else, and people sign up and pay on the website.')),
-            past.length ? card('Past and cancelled', null, table(['Date', 'Event', 'Type', '#People', '#Collected', '#Costs', '#Left', ''], past.map((s) => [longDay(s.starts_at.slice(0, 10)), button(s.title, () => openSession(s.id), 'textlink'), EVENTS[s.event], s.players, s.status === 'cancelled' ? pill('Cancelled', 'bad') : euro(s.collected_cents), euro(s.cost_cents), s.status === 'cancelled' ? '–' : euro(s.collected_cents - s.cost_cents), button('Open', () => openSession(s.id), 'small')]))) : null,
+            past.length ? card('Past and cancelled', null, table(['Date', 'Event', 'Type', '#People', ...(isAdmin() ? ['#Collected', '#Costs', '#Left'] : ['']), ''], past.map((s) => [longDay(s.starts_at.slice(0, 10)), button(s.title, () => openSession(s.id), 'textlink'), kindOf(s), s.players, ...(!isAdmin() ? [s.status === 'cancelled' ? pill('Cancelled', 'bad') : ''] : [s.status === 'cancelled' ? pill('Cancelled', 'bad') : euro(s.collected_cents), euro(s.cost_cents), s.status === 'cancelled' ? '–' : euro(s.collected_cents - s.cost_cents)]), button('Open', () => openSession(s.id), 'small')]))) : null,
         ];
     }
-    const addButtons = () => el('div', { cls: 'bar' }, button('+ Saturday game', act(() => addGame(6)), 'primary'), button('+ Wednesday practice', act(() => addGame(3)), 'primary'), button('+ Other game', act(() => addGame())), button('+ Event', () => addEvent()), button('Ask who’s free', askForm));
+    const addButtons = () => el('div', { cls: 'bar' }, button('+ Saturday game', act(() => addGame(6)), 'primary'), button('+ Wednesday practice', act(() => addGame(3)), 'primary'), button('+ Other game', act(() => addGame())), button('+ Event', () => addEvent()), isAdmin() && button('+ Member', act(() => memberForm())), button('Ask who’s free', askForm));
 
     /* ---------- Who's free? ---------- */
     const pollDay = (d) => `${day(d, { weekday: 'short', day: 'numeric', month: 'short' })}${d.length > 10 ? `, ${time(d)}` : ''}`;
@@ -328,10 +331,10 @@
             return card(`Who’s free: ${p.title}`, [p.venue, p.note].filter(Boolean).join(' · ') || null,
                 el('div', { cls: 'free' }, p.dates.map((d) => el('div', { cls: 'free__date' }, el('div', {}, el('strong', {}, pollDay(d.starts_at)), d.yes && d.yes === best ? pill('Most free', 'good') : null,
                     el('p', {}, el('b', {}, `${d.yes} free`), `, ${d.maybe} maybe, ${d.no} can’t`), names(d, 'yes') ? el('small', {}, `Free: ${names(d, 'yes')}`) : null, names(d, 'maybe') ? el('small', {}, `Maybe: ${names(d, 'maybe')}`) : null),
-                isAdmin() && p.status === 'open' && button(p.kind === 'football' ? 'Make this a game' : 'Make this an event', act(() => (p.kind === 'football' ? addGame : (_, ...a) => addEvent(...a))(null, { title: p.title, venue: p.venue || '', event: p.kind === 'football' ? undefined : p.kind, starts_at: d.starts_at.padEnd(11, 'T'), ends_at: d.starts_at.slice(0, 10) + 'T' }, () => admin('PATCH', `/polls/${p.id}`, { status: 'closed' }))), 'small')))),
-                el('div', { cls: 'bar' }, p.status === 'closed' ? pill('Closed') : button('Copy message', act(() => copy(message, 'Copied. Paste it into WhatsApp.'))),
-                    isAdmin() && button(p.status === 'open' ? 'Stop asking' : 'Ask again', act(async () => { await admin('PATCH', `/polls/${p.id}`, { status: p.status === 'open' ? 'closed' : 'open' }); render(); })),
-                    isAdmin() && button('Delete', () => confirmForm(`Delete “${p.title}”?`, 'The question and everyone’s answers are deleted. This can’t be undone.', 'Delete', async () => { await admin('DELETE', `/polls/${p.id}`); done('Deleted.'); }), 'danger')));
+                p.status === 'open' && button(p.kind === 'football' ? 'Make this a game' : 'Make this an event', act(() => (p.kind === 'football' ? addGame : (_, ...a) => addEvent(...a))(null, { title: p.title, venue: p.venue || '', event: p.kind === 'football' ? undefined : p.kind, starts_at: d.starts_at.padEnd(11, 'T'), ends_at: d.starts_at.slice(0, 10) + 'T' }, () => admin('PATCH', `/polls/${p.id}`, { status: 'closed' }))), 'small')))),
+                el('div', { cls: 'bar' }, p.status === 'closed' ? pill('Closed') : [whatsapp(message, 'Share on WhatsApp', 'button'), button('Copy message', act(() => copy(message, 'Copied. Paste it into WhatsApp.')))],
+                    button(p.status === 'open' ? 'Stop asking' : 'Ask again', act(async () => { await admin('PATCH', `/polls/${p.id}`, { status: p.status === 'open' ? 'closed' : 'open' }); render(); })),
+                    button('Delete', () => confirmForm(`Delete “${p.title}”?`, 'The question and everyone’s answers are deleted. This can’t be undone.', 'Delete', async () => { await admin('DELETE', `/polls/${p.id}`); done('Deleted.'); }), 'danger')));
         });
     }
 
@@ -341,24 +344,24 @@
         const web = list.filter((s) => s.source === 'web' && s.status !== 'cancelled');
         const next = web.filter((s) => s.starts_at.slice(0, 10) >= todayIso()).reverse();
         const job = (text, label, run) => el('li', {}, el('span', {}, text), button(label, run, 'primary'));
-        const jobs = isAdmin() ? [
-            ...next.filter((s) => !s.confirmed_at && s.players >= s.min_players).map((s) => job(`${s.title}, ${day(s.starts_at)} has ${count(s.players, 'player')}. Book the pitch and confirm it.`, 'Open game', () => openSession(s.id))),
-            ...web.filter((s) => !s.settled_at && s.settle_note === 'hold' && s.starts_at.slice(0, 10) <= todayIso()).map((s) => job(`${s.title}, ${day(s.starts_at)} hasn’t been charged.`, 'Open game', () => openSession(s.id))),
+        const jobs = [
+            ...next.filter((s) => !s.confirmed_at && s.players >= s.min_players).map((s) => job(`${s.title}, ${day(s.starts_at)} has ${count(s.players, 'player')}. ${s.event ? 'Confirm it' : 'Book the pitch and confirm it'}.`, 'Open game', () => openSession(s.id))),
+            ...web.filter((s) => isAdmin() && !s.settled_at && s.settle_note === 'hold' && s.starts_at.slice(0, 10) <= todayIso()).map((s) => job(`${s.title}, ${day(s.starts_at)} hasn’t been charged.`, 'Open game', () => openSession(s.id))),
             alerts.unread ? job(`${count(alerts.unread, 'new alert')}: ${alerts.rows[0].message}`, 'See alerts', () => $('alerts').click()) : null,
-        ].filter(Boolean) : [];
+        ].filter(Boolean);
         const game = (s) => {
             const bar = !s.confirmed_at;
             return el('article', { cls: 'game' }, el('div', {}, el('h3', {}, s.title), el('p', {}, `${day(s.starts_at, { weekday: 'long', day: 'numeric', month: 'short' })}, ${when(s)}`), el('small', { cls: 'muted' }, s.venue)),
                 el('div', {}, bar ? pill(s.players >= s.min_players ? 'Ready to confirm' : 'Collecting players', s.players >= s.min_players ? 'warn' : '') : pill('Confirmed', 'good'), s.moved_from ? pill('Moved') : null),
-                el('p', {}, el('b', {}, bar ? (s.players >= s.min_players ? `${count(s.players, 'player')} signed up, ${s.min_players} needed` : `${s.players} of ${s.min_players} players needed`) : `${s.players} of ${s.capacity} places taken`), s.held ? `, ${s.held} paying now` : ''),
+                el('p', {}, el('b', {}, bar ? (s.players >= s.min_players ? `${count(s.players, s.event ? 'person' : 'player', s.event ? 'people' : 'players')} signed up, ${s.min_players} needed` : `${s.players} of ${s.min_players} ${s.event ? 'people' : 'players'} needed`) : `${s.players} of ${s.capacity} places taken`), s.held ? `, ${s.held} paying now` : ''),
                 el('div', { cls: 'meter', 'aria-hidden': 'true' }, el('i', { style: `width:${Math.min(100, Math.round(s.players / (bar ? s.min_players : s.capacity) * 100))}%` })),
-                button('Open', () => openSession(s.id), 'primary'));
+                el('div', { cls: 'bar' }, button('Open', () => openSession(s.id), 'primary'), s.status === 'open' ? whatsapp(invite(s), 'Share', 'button') : null));
         };
         return [
             el('div', { cls: 'bar' }, el('h1', {}, isAdmin() ? 'What needs doing' : `Hello ${user.name}`)),
-            isAdmin() ? el('section', { cls: 'card' }, jobs.length ? el('ul', { cls: 'jobs' }, jobs) : el('p', {}, 'Nothing needs you right now.')) : null,
-            isAdmin() ? card('Add something', null, addButtons()) : null,
-            card('Next games', null, next.length ? el('div', { cls: 'games' }, next.slice(0, 6).map(game)) : el('p', { cls: 'empty' }, isAdmin() ? 'No games yet. Add one above and it appears on the website.' : 'No games yet.')),
+            el('section', { cls: 'card' }, jobs.length ? el('ul', { cls: 'jobs' }, jobs) : el('p', {}, 'Nothing needs you right now.')),
+            card('Add something', null, addButtons()),
+            card('Next games and events', null, next.length ? el('div', { cls: 'games' }, next.slice(0, 6).map(game)) : el('p', { cls: 'empty' }, 'No games yet. Add one above and it appears on the website.')),
             pollCards(asks.filter((p) => p.status === 'open')),
         ].flat().filter(Boolean);
     }
@@ -368,65 +371,74 @@
         const now = todayIso();
         const state = (s) => (s.status === 'cancelled' ? pill('Cancelled', 'bad') : s.settled_at ? pill('Charged', 'good') : s.starts_at.slice(0, 10) < now ? pill('Not charged yet', 'warn') : !s.confirmed_at ? (s.players >= s.min_players ? pill('Ready to confirm', 'warn') : pill(`${s.players} of ${s.min_players} needed`)) : s.status === 'open' ? pill('Confirmed', 'good') : pill('Closed', 'warn'));
         const row = (s) => [[el('strong', { cls: 'nowrap' }, day(s.starts_at)), el('small', { cls: 'nowrap' }, when(s))], [button(s.title, () => openSession(s.id), 'textlink'), el('small', {}, s.venue)],
-            s.source === 'sheet' ? s.players : `${s.players}/${s.capacity}${s.held ? ` +${s.held} paying` : ''}`, ...(isAdmin() ? [s.settled_at ? euro(s.charged_cents) : '–', s.cost_cents ? euro(s.cost_cents) : '–'] : []), state(s), button(isAdmin() ? 'Open' : 'Teams and players', () => openSession(s.id), 'small')];
+            s.source === 'sheet' ? s.players : `${s.players}/${s.capacity}${s.held ? ` +${s.held} paying` : ''}`, ...(isAdmin() ? [s.settled_at ? euro(s.charged_cents) : '–', s.cost_cents ? euro(s.cost_cents) : '–'] : []), state(s), button('Open', () => openSession(s.id), 'small')];
         const heads = ['When', 'Game', '#Players', ...(isAdmin() ? ['#Charged', '#Costs'] : []), 'Status', ''];
         const next = list.filter((s) => s.starts_at.slice(0, 10) >= now).reverse();
         return [
-            el('div', { cls: 'bar' }, el('h1', {}, 'Games'), isAdmin() && addButtons()),
+            el('div', { cls: 'bar' }, el('h1', {}, 'Games'), addButtons()),
             pollCards(asks),
-            card('Coming up', null, table(heads, next.map(row), isAdmin() ? 'No games planned. Add one and it appears on the website.' : 'No games planned.')),
+            card('Coming up', null, table(heads, next.map(row), 'No games planned. Add one and it appears on the website.')),
             card('Past games', null, table(heads, list.filter((s) => s.starts_at.slice(0, 10) < now).map(row))),
         ];
     }
 
     async function manage(id) {
         const s = await admin('GET', '/sessions/' + id);
-        const update = (over) => admin('PUT', '/sessions/' + id, { ...Object.fromEntries(['sport', 'title', 'starts_at', 'ends_at', 'venue', 'eircode', 'lat', 'lng', 'map_url', 'pricing', 'price_cents', 'pitch_cost_cents', 'capacity', 'min_players', 'status', 'event', 'about'].map((k) => [k, s[k]])), ...over });
+        const update = (over) => admin('PUT', '/sessions/' + id, { ...Object.fromEntries(['sport', 'title', 'starts_at', 'ends_at', 'venue', 'eircode', 'lat', 'lng', 'map_url', 'pricing', 'price_cents', 'pitch_cost_cents', 'capacity', 'min_players', 'status', 'event', 'event_label', 'about'].map((k) => [k, s[k]])), ...over });
         const confirmed = s.roster.filter((r) => r.status === 'confirmed');
         const past = s.starts_at.slice(0, 10) <= todayIso();
         const editable = !s.settled_at && s.status !== 'cancelled';
         const attended = (r) => select({ 'aria-label': `Attendance for ${r.name}`, disabled: !!s.settled_at, onchange: async (e) => { try { await admin('PATCH', '/bookings/' + r.id, { attended: { '': null, 1: true, 0: false }[e.target.value] }); toast('Attendance saved.'); } catch (err) { toast(err.message); } } }, [['', 'Not marked'], ['1', 'Played'], ['0', 'No-show']], r.attended === null ? '' : String(r.attended));
         const position = (r) => positionSelect({ id: r.person_id, name: r.name, position: r.position }, render);
         const money = isAdmin();
+        if (s.event) for (const b of $('tabs').children) b.toggleAttribute('aria-current', b.dataset.tab === 'events');
         const waiting = !s.confirmed_at && editable && s.source === 'web';
+        const shareable = editable && s.source === 'web' && s.status === 'open' && s.starts_at.slice(0, 10) >= todayIso();
         const enough = confirmed.length >= s.min_players;
-        const place = [s.venue, s.eircode].filter(Boolean).join(', ');
-        // Players aren't told automatically, so the admin gets a message to paste into the group.
-        const message = () => [s.moved_from ? `NEW TIME: ${s.title}` : s.event ? s.title : waiting ? `Who’s in for ${s.title}?` : `${s.title} is ON!`, `${day(s.starts_at, { weekday: 'long', day: 'numeric', month: 'long' })}, ${when(s)}`, place,
-            waiting ? (enough ? `${count(confirmed.length, 'player')} signed up, so we’re booking the pitch.` : `${confirmed.length} of ${s.min_players} players needed so far. We book the pitch once we have enough.`) : `${s.event ? s.about || '' : 'The pitch is booked.'} ${confirmed.length} of ${s.capacity} places taken.`.trim(),
-            `${waiting ? 'Register and pay' : 'Join'}${s.price_cents ? ` (${s.pricing === 'split' ? 'about ' : ''}${euro(s.price_cents)})` : ''}: ${location.origin}/pages/play.html#book=${s.id}`].join('\n');
+        // Players aren't told automatically, so there is a message to send to the group.
+        const message = () => invite(s, confirmed.length);
         const confirmGame = () => openForm('Confirm this game', [{ name: 'pitch_cost_cents', label: 'What the pitch costs (€)', type: 'money', value: s.pitch_cost_cents, full: true }],
             async (v) => { await admin('POST', `/sessions/${id}/confirm`, v); done('Game confirmed. Copy the message to tell the group.'); }, 'Confirm game',
             `${count(confirmed.length, 'player')} signed up, ${s.min_players} needed. Confirm once the pitch is booked: the website then shows the game is on.`);
         return [
-            el('div', { cls: 'bar' }, button('← All games', () => { location.hash = 'sessions'; }, 'small'), el('h1', {}, `${s.title}, ${day(s.starts_at)}`)),
+            el('div', { cls: 'bar' }, button(s.event ? '← All events' : '← All games', () => { location.hash = s.event ? 'events' : 'sessions'; }, 'small'), el('h1', {}, `${s.title}, ${day(s.starts_at)}`)),
             el('p', { cls: 'muted' }, [when(s), [s.venue, s.eircode].filter(Boolean).join(', '), s.source === 'sheet' ? count(s.players, 'player') : `${confirmed.length} of ${s.capacity} places`, money && (s.settled_at ? `${euro(s.charged_cents)} charged` : s.pricing === 'split' ? `${euro(s.pitch_cost_cents)} pitch cost to share` : `${euro(s.price_cents)} each`), s.moved_from && `moved from ${day(s.moved_from)}, ${time(s.moved_from)}`, s.note].filter(Boolean).join(' · '), s.source === 'sheet' ? null : [' · ', el('a', { href: s.where.directions, target: '_blank', rel: 'noopener' }, s.where.exact ? 'Directions' : 'Find on Google Maps')]),
             money && s.event && s.status !== 'cancelled' && s.price_cents ? collection(s) : null,
             waiting ? el('p', { cls: `game-stage ${enough ? 'is-ready' : ''}` }, el('strong', {}, enough ? 'Enough players. ' : `${confirmed.length} of ${s.min_players} ${s.event ? 'people' : 'players'} needed. `), enough ? `Book the ${s.event ? 'place, then confirm the event' : 'pitch, then confirm the game'}.` : 'Players can register and pay on the website. You’ll get an alert when there are enough.') : null,
+            shareable ? el('p', { cls: 'muted' }, 'The link opens this ', s.event ? 'event' : 'game', ' ready to sign up', s.price_cents ? ' and pay. Payments are recorded here by themselves' : '', ': ', el('a', { href: gameLink(s), target: '_blank', rel: 'noopener' }, gameLink(s).replace(/^https?:\/\//, ''))) : null,
             el('div', { cls: 'bar' },
-                waiting && money && button(s.event ? 'Confirm event' : 'Confirm game', confirmGame, enough ? 'primary' : ''),
+                waiting && button(s.event ? 'Confirm event' : 'Confirm game', confirmGame, enough ? 'primary' : ''),
                 money && editable && !waiting && past && button(s.event ? 'Close the accounts' : 'Charge players', () => chargeForm(s), s.event ? '' : 'primary'),
-                editable && s.source === 'web' && s.starts_at.slice(0, 10) >= todayIso() && button('Copy WhatsApp message', act(() => copy(message(), 'Copied. Paste it into WhatsApp.')), enough || !waiting ? '' : 'primary'),
-                editable && button('Add players', () => addPlayers(s)),
-                money && editable && s.source === 'web' && button('Move to another day', () => moveForm(s))),
+                shareable && whatsapp(message(), 'Share on WhatsApp', `button ${waiting && enough ? '' : 'primary'}`),
+                shareable && button(s.price_cents ? 'Copy payment link' : 'Copy link', act(() => copy(gameLink(s), 'Link copied.'))),
+                editable && button(s.event ? 'Add people' : 'Add players', () => addPlayers(s)),
+                editable && s.source === 'web' && button('Move to another day', () => moveForm(s))),
             el('details', { cls: 'more' }, el('summary', {}, s.event ? 'More for this event' : 'More for this game'), el('div', { cls: 'bar' },
-                money && past && button('Place, times and note', () => recordForm(s)),
-                money && editable && button(s.event ? 'Edit event' : 'Edit game', () => gameForm(s.event ? 'Edit event' : 'Edit game', s.event ? eventFields(s) : sessionFields(s), async (v) => { await update(s.event ? eventData(v) : sessionData(v)); done('Saved.'); })),
+                shareable && button('Copy message', act(() => copy(message(), 'Copied. Paste it anywhere.'))),
+                past && button('Place, times and note', () => recordForm(s)),
+                editable && button(s.event ? 'Edit event' : 'Edit game', () => (s.event ? eventForm : gameForm)(s.event ? 'Edit event' : 'Edit game', s.event ? eventFields(s) : sessionFields(s), async (v) => { await update(s.event ? eventData(v) : sessionData(v)); done('Saved.'); })),
                 button('Copy player list', act(() => copy([`${s.title}, ${day(s.starts_at)} ${when(s)}`, [s.venue, s.eircode].filter(Boolean).join(', '), ...(s.where.exact ? [`Directions: ${s.where.directions}`] : []), ...confirmed.map((r, i) => `${i + 1}. ${r.name}`)].join('\n'), 'Copied. Paste it into WhatsApp.'))),
-                money && editable && s.status === 'open' && button('Close booking', act(async () => { await update({ status: 'closed' }); done('Booking closed.'); })),
-                money && editable && s.status === 'closed' && button('Reopen booking', act(async () => { await update({ status: 'open' }); done('Booking open.'); })),
-                money && editable && !waiting && !past && s.source === 'web' && button('Pitch not booked after all', () => confirmForm('Go back to collecting players?', 'The website will show that the game isn’t confirmed yet. Players stay signed up.', 'Go back', async () => { await admin('POST', `/sessions/${id}/confirm`, { confirmed: false }); done('Back to collecting players.'); })),
+                editable && s.status === 'open' && button('Close booking', act(async () => { await update({ status: 'closed' }); done('Booking closed.'); })),
+                editable && s.status === 'closed' && button('Reopen booking', act(async () => { await update({ status: 'open' }); done('Booking open.'); })),
+                editable && !waiting && !past && s.source === 'web' && button('Pitch not booked after all', () => confirmForm('Go back to collecting players?', 'The website will show that the game isn’t confirmed yet. Players stay signed up.', 'Go back', async () => { await admin('POST', `/sessions/${id}/confirm`, { confirmed: false }); done('Back to collecting players.'); })),
                 money && s.settled_at && button('Undo charge', () => confirmForm('Undo this charge?', 'Everyone’s balance goes back to what it was before this game, so you can fix the player list or cost and charge again.', 'Undo charge', async () => { await admin('POST', `/sessions/${id}/unsettle`); done('Charge undone.'); })),
-                money && editable && button(s.event ? 'Cancel event' : 'Cancel game', () => confirmForm(s.event ? 'Cancel this event?' : 'Cancel this game?', 'It disappears from the website and nobody is charged. Money already paid stays on each person’s balance, and on the next screen you can refund everyone or just some. Players are not told automatically.', s.event ? 'Cancel event' : 'Cancel game', async () => { await update({ status: 'cancelled' }); done('Cancelled. You can refund people below.'); }), 'danger'))),
+                editable && button(s.event ? 'Cancel event' : 'Cancel game', () => confirmForm(s.event ? 'Cancel this event?' : 'Cancel this game?', `It disappears from the website and nobody is charged. Money already paid stays on each person’s balance${money ? ', and on the next screen you can refund everyone or just some' : '. The Super Admin gets an alert and can refund it'}. Players are not told automatically.`, s.event ? 'Cancel event' : 'Cancel game', async () => { await update({ status: 'cancelled' }); done(money ? 'Cancelled. You can refund people below.' : 'Cancelled.'); }), 'danger'))),
             money && s.status === 'cancelled' ? refundCard(s) : null,
             confirmed.length >= 2 && s.sport === 'football' && s.source === 'web' && s.status !== 'cancelled' ? teamEditor(s, confirmed) : null,
-            card('Players', null, table(['Player', 'Position', ...(money ? ['#Balance', s.settled_at ? '#Charged' : '#Expected'] : []), 'Attendance', ''], s.roster.map((r) => [
+            card(s.event ? 'People' : 'Players', null, table([s.event ? 'Person' : 'Player', 'Position', ...(money ? ['#Balance', s.settled_at ? '#Charged' : '#Expected'] : []), 'Attendance', ''], s.roster.map((r) => [
                 [money ? button(r.name, () => openPerson(r.person_id), 'textlink') : r.name, r.is_new ? pill('New', 'warn') : null, r.free ? pill('Free place') : null], position(r), ...(money ? [balance(r.balance), s.settled_at ? (r.charged_cents ? euro(r.charged_cents) : '–') : euro(r.price_cents)] : []),
                 r.status === 'confirmed' ? attended(r) : pill('Paying now', 'warn'),
                 r.status === 'confirmed' && editable && button('Remove', () => removeForm(s, r), 'small danger')]), 'Nobody has joined yet.')),
         ].filter(Boolean);
     }
 
+    /** The message for the WhatsApp group: what, when, where, how it stands, and the link to sign up and pay. */
+    function invite(s, n = s.players) {
+        const waiting = !s.confirmed_at, link = gameLink(s);
+        return [s.moved_from ? `NEW TIME: ${s.title}` : s.event ? s.title : waiting ? `Who’s in for ${s.title}?` : `${s.title} is ON!`, `${day(s.starts_at, { weekday: 'long', day: 'numeric', month: 'long' })}, ${when(s)}`, [s.venue, s.eircode].filter(Boolean).join(', '), s.event && s.about,
+            waiting ? (n >= s.min_players ? `${count(n, s.event ? 'person' : 'player', s.event ? 'people' : 'players')} signed up, so we’re booking ${s.event ? 'it' : 'the pitch'}.` : `${n} of ${s.min_players} ${s.event ? 'people' : 'players'} needed so far.${s.event ? '' : ' We book the pitch once we have enough.'}`) : `${s.event ? '' : 'The pitch is booked. '}${n} of ${s.capacity} places taken.`,
+            `${s.price_cents ? `Sign up and pay ${s.pricing === 'split' ? 'about ' : ''}${euro(s.price_cents)}` : 'Sign up, it’s free'}: ${link}`].filter(Boolean).join('\n');
+    }
     const recordForm = (s) => openForm('Place, times and note', [{ name: 'venue', label: 'Where it was played', value: s.venue === 'Not recorded' ? '' : s.venue, full: true }, { name: 'start', label: 'Pitch booked from', type: 'time', value: untimed(s) ? '' : s.starts_at.slice(11) }, { name: 'end', label: 'Until', type: 'time', value: untimed(s) ? '' : s.ends_at.slice(11) }, { name: 'note', label: 'Result or note (optional)', required: false, value: s.note, full: true }],
         async (v) => { await admin('PATCH', `/sessions/${s.id}/record`, v); done('Saved in the game log.'); }, 'Save', 'This corrects the game log. Nobody’s balance changes.');
     function removeForm(s, r) {
@@ -493,7 +505,7 @@
         };
         const gamesTable = () => table(['Date', 'Game', 'Place', '#Booked', '#Played', '#Pitch', '#Other costs', '#From players', '#Left', ''], games.map((g) => {
             const off = g.status === 'cancelled';
-            return [[el('strong', { cls: 'nowrap' }, longDay(g.starts_at.slice(0, 10))), el('small', { cls: 'nowrap' }, [WEEKDAYS[weekday(g.starts_at)], when(g)].filter(Boolean).join(', '))], [button(g.title, () => openSession(g.id), 'textlink'), g.event ? el('small', {}, EVENTS[g.event]) : null, g.note ? el('small', {}, g.note) : null], g.venue || el('span', { cls: 'muted' }, 'Not recorded'), hours(g.minutes),
+            return [[el('strong', { cls: 'nowrap' }, longDay(g.starts_at.slice(0, 10))), el('small', { cls: 'nowrap' }, [WEEKDAYS[weekday(g.starts_at)], when(g)].filter(Boolean).join(', '))], [button(g.title, () => openSession(g.id), 'textlink'), g.event ? el('small', {}, kindOf(g)) : null, g.note ? el('small', {}, g.note) : null], g.venue || el('span', { cls: 'muted' }, 'Not recorded'), hours(g.minutes),
                 off ? '–' : [String(g.played), g.no_shows ? el('small', {}, count(g.no_shows, 'no-show')) : null], g.pitch_paid_cents === null ? '–' : euro(g.pitch_paid_cents), g.other_cents ? euro(g.other_cents) : '–', off ? pill('Cancelled', 'bad') : g.settled_at ? euro(g.charged_cents) : pill('Not charged', 'warn'), g.settled_at ? euro(g.charged_cents - (g.pitch_paid_cents || 0) - g.other_cents) : '–',
                 isAdmin() && button('Change', () => recordForm({ ...g, venue: g.venue || '' }), 'small')];
         }), 'No games in this period.');
@@ -535,7 +547,7 @@
         };
         const mark = () => { go.textContent = chosen.size ? `Add ${count(chosen.size, 'player')}` : 'Add'; go.disabled = !chosen.size; };
         draw(); mark();
-        openPanel(false, el('h2', {}, 'Add players'), el('input', { type: 'search', placeholder: 'Search by name', 'aria-label': 'Search players', oninput: (e) => draw(e.target.value) }), list,
+        openPanel(false, el('h2', {}, s.event ? 'Add people' : 'Add players'), el('input', { type: 'search', placeholder: 'Search by name', 'aria-label': 'Search players', oninput: (e) => draw(e.target.value) }), list,
             el('div', { cls: 'actions' }, button('Someone new', () => openForm('Add a new player', [{ name: 'name', label: 'Name', full: true }, { name: 'position', label: 'Position', options: POSITION_OPTIONS, value: 'ANY' }, { name: 'phone', label: 'Phone (optional)', type: 'tel', required: false }, ...(isAdmin() ? [{ name: 'free', label: 'Plays for free', options: YESNO, value: 'no' }] : [])],
                 async (v) => { await admin('POST', `/sessions/${s.id}/players`, { ...v, free: v.free === 'yes' }); done('Player added.'); }, 'Add player')), button('Cancel', () => dialog.close()), go));
     }
@@ -612,8 +624,8 @@
         const draw = () => {
             const rows = d.rows.filter((p) => SHOW[find.show][1](p) && (!find.q || `${p.name} ${p.email || ''} ${p.phone || ''}`.toLowerCase().includes(find.q.toLowerCase())));
             const total = rows.reduce((n, p) => n + (p.balance || 0), 0);
-            holder.replaceChildren(card(count(rows.length, 'player'), isAdmin() ? (total < 0 ? `Together they owe ${euro(-total)}` : `Together they hold ${euro(total)}`) : 'Position and rating are used to make fair teams. Only you and the admin see ratings.',
-                table(['Name', 'Position', 'Rating', ...(isAdmin() ? ['#Balance'] : []), '#Games', 'Last played', ...(isAdmin() ? [''] : [])], rows.map((p) => [[isAdmin() ? button(p.name, () => openPerson(p.id), 'textlink') : p.name, p.is_new ? pill('New', 'warn') : null, p.member ? pill('Member', 'good') : null], positionSelect(p), ratingSelect(p), ...(isAdmin() ? [balance(p.balance)] : []), p.games, p.last_played ? el('span', { cls: 'nowrap' }, longDay(p.last_played)) : '–',
+            holder.replaceChildren(card(count(rows.length, 'player'), isAdmin() ? (total < 0 ? `Together they owe ${euro(-total)}` : `Together they hold ${euro(total)}`) : 'Position and rating are used to make fair teams. Only staff see ratings.',
+                table(['Name', 'Position', 'Rating', ...(isAdmin() ? ['#Balance'] : []), '#Games', 'Last played', ...(isAdmin() ? [''] : [])], rows.map((p) => [[isAdmin() ? button(p.name, () => openPerson(p.id), 'textlink') : p.name, p.is_new ? pill('New', 'warn') : null, p.member ? pill('Member', 'good') : null, p.show_on_site ? pill('On the website') : null], positionSelect(p), ratingSelect(p), ...(isAdmin() ? [balance(p.balance)] : []), p.games, p.last_played ? el('span', { cls: 'nowrap' }, longDay(p.last_played)) : '–',
                     ...(isAdmin() ? [el('span', { cls: 'bar' }, button('Add payment', () => paymentForm(p), 'small'), button('Open', () => openPerson(p.id), 'small'))] : [])]), 'No players match.')));
         };
         draw();
@@ -673,12 +685,14 @@
             await copy(text, 'Copied. Send it to this player only.');
         });
         openPanel(true,
-            el('div', { cls: 'bar' }, el('h2', { style: 'margin-right:auto' }, x.name), balance(x.balance), button('Close', () => dialog.close(), 'small')),
+            el('div', { cls: 'bar' }, el('span', { cls: 'who-face' }, face({ name: x.name, avatar: p.avatar })), el('h2', { style: 'margin-right:auto' }, x.name), balance(x.balance), button('Close', () => dialog.close(), 'small')),
             el('p', { cls: 'muted' }, [POSITIONS[x.position], `${starRating(x.rating)}`, count(x.games, 'game'), x.member ? (x.ends_on ? `Member until ${longDay(x.ends_on)}` : 'Member discount on') : 'Not a member', p.email, p.phone].filter(Boolean).join(' · ')),
+            el('p', { cls: 'muted' }, [birthday(p) && `Birthday ${birthday(p)}`, p.age && `Age ${p.age}`, GENDERS[p.gender], p.size && `Size ${p.size}`, p.interests.map((i) => SPORTS[i]).join(', '), p.show_on_site ? 'Shown on the website' : 'Not shown on the website'].filter(Boolean).join(' · ')),
             p.is_new ? el('div', { cls: 'note' }, el('p', {}, 'Signed up on the website. Is this someone already in your list?'), el('div', { cls: 'bar' }, button('They’re new', patch({ is_new: false }, 'Marked as checked.')), button('Merge with an existing player', () => merge(x, list)))) : null,
             el('div', { cls: 'bar' }, button('Add payment', () => paymentForm(x), 'primary'), button('Copy private link', share),
                 button('Edit', () => openForm(`Edit ${x.name}`, [{ name: 'name', label: 'Name', value: x.name, full: true }, { name: 'position', label: 'Position', options: POSITION_OPTIONS, value: x.position }, { name: 'rating', label: 'Rating (only staff see it)', options: [1, 2, 3, 4, 5].map((n) => [n, starRating(n)]), value: x.rating }, { name: 'email', label: 'Email', type: 'email', required: false, value: p.email }, { name: 'phone', label: 'Phone', type: 'tel', required: false, value: p.phone }, { name: 'member_flag', label: 'Give the member discount', options: YESNO, value: x.member_flag ? 'yes' : 'no', hint: 'On top of any membership with dates.' }, { name: 'archived', label: 'Hide from lists', options: YESNO, value: x.archived ? 'yes' : 'no', hint: 'Keeps their history.' }],
                     async (v) => { await admin('PATCH', '/people/' + id, { ...v, rating: Number(v.rating), member_flag: v.member_flag === 'yes', archived: v.archived === 'yes' }); done('Player saved.'); })),
+                button('Details and avatar', () => detailsForm(p)),
                 button('Correct balance', () => openForm(`Correct ${x.name}’s balance`, [{ name: 'way', label: 'Change', options: [['1', 'Add'], ['-1', 'Take away']] }, { name: 'amount_cents', label: 'Amount (€)', type: 'money', min: 0.01 }, { name: 'note', label: 'Reason', full: true }], async (v) => { await admin('POST', `/people/${id}/adjust`, { amount_cents: v.amount_cents * Number(v.way), note: v.note }); done('Balance corrected.'); }, 'Save', `Balance now: ${x.balance < 0 ? 'owes ' : ''}${euro(Math.abs(x.balance))}. This is not counted as money received.`)),
                 button('Add membership', () => memberForm(x)), button('Merge', () => merge(x, list)),
                 button('Replace link', () => confirmForm(`Replace ${x.name}’s private link?`, 'Their old link stops working on every device. Use this if it was shared by mistake.', 'Replace link', async () => { await admin('POST', `/people/${id}/link`, { renew: true }); done('Old link cancelled. Copy the new one from their page.'); }))),
@@ -687,6 +701,10 @@
             p.orders.length ? [el('h3', {}, 'Jerseys'), table(['Paid on', 'Size', 'On the back', '#Paid', 'Status'], p.orders.map((o) => [longDay(o.paid_on), o.size, [o.print_name, o.print_number].filter(Boolean).join(' ') || 'Plain', euro(o.amount_cents), o.status === 'cancelled' ? 'Refunded' : ORDER_STATUS[o.status]]))] : null,
             el('h3', {}, 'Money'),
             table(['Date', 'What', '#Amount'], p.ledger.map((l) => [el('span', { cls: 'nowrap' }, longDay(l.on_date)), l.note, el('span', { cls: l.amount_cents < 0 ? '' : 'plus' }, `${l.amount_cents > 0 ? '+' : ''}${euro(l.amount_cents)}`)]), 'No payments or games yet.'));
+    }
+    function detailsForm(p) {
+        const more = profile(p, { self: false, show: p.show_on_site });
+        openForm(`${p.name.trim()}’s details`, [], async () => { await admin('PATCH', '/people/' + p.id, more.read()); done('Details saved.'); }, 'Save', null, { extra: () => more.node });
     }
     function history(games) {
         const played = games.filter((g) => g.status !== 'cancelled' && g.attended !== 0 && g.starts_at.slice(0, 10) <= todayIso());
@@ -707,10 +725,13 @@
         return hits.length ? { person_id: hits[0].id } : { name: name.trim() };
     };
     const nameField = (people) => ({ name: 'name', label: 'Name', full: true, suggest: people.filter((p) => !p.archived).map((p) => p.name), hint: 'Start typing to find someone, or type a new name.' });
+    /** Boxes left empty for someone already in the list don't wipe what is known about them. */
+    const sent = (v) => Object.fromEntries(Object.entries(v).filter(([k, y]) => k === 'avatar' || (y !== null && !(Array.isArray(y) && !y.length))));
     async function memberForm(x = null) {
-        const [plans, people] = await Promise.all([admin('GET', '/plans'), x ? null : admin('GET', '/people').then((d) => d.rows)]);
-        const inputs = openForm(x ? `Membership for ${x.name}` : 'Add a member', [...(x ? [] : [nameField(people), { name: 'email', label: 'Email (optional)', type: 'email', required: false, full: true }]), { name: 'plan_id', label: 'Plan', options: plans.map((p) => [p.id, p.name]) }, { name: 'amount_cents', label: 'Amount paid (€)', type: 'money', min: 0, value: plans[0].price_cents, hint: '0 if the payment is already recorded.' }, { name: 'method', label: 'Paid by', options: MANUAL }, { name: 'starts_on', label: 'Paid / started on', type: 'date', value: todayIso(), max: todayIso(), hint: 'For Wix members, use their original date.' }],
-            async (v) => { const r = await admin('POST', '/memberships', { ...v, ...(x ? { person_id: x.id } : pickPerson(people, v.name)) }); done(`Member until ${longDay(r.ends_on)}.`); }, 'Add membership', 'Lasts 12 months. If they are already a member, the new year follows on.');
+        const [plans, people, known] = await Promise.all([admin('GET', '/plans'), x ? null : admin('GET', '/people').then((d) => d.rows), x ? admin('GET', '/people/' + x.id) : null]);
+        const more = profile(x ? { ...known, name: x.name } : {}, { self: false, adult: true, show: true });
+        const inputs = openForm(x ? `Membership for ${x.name}` : 'Add a member', [...(x ? [] : [nameField(people), { name: 'email', label: 'Email (optional)', type: 'email', required: false }, { name: 'phone', label: 'Phone (optional)', type: 'tel', required: false }]), { name: 'plan_id', label: 'Plan', options: plans.map((p) => [p.id, p.name]) }, { name: 'amount_cents', label: 'Amount paid (€)', type: 'money', min: 0, value: plans[0].price_cents, hint: '0 if the payment is already recorded.' }, { name: 'method', label: 'Paid by', options: MANUAL }, { name: 'starts_on', label: 'Paid / started on', type: 'date', value: todayIso(), max: todayIso(), hint: 'For Wix members, use their original date.' }],
+            async (v) => { const r = await admin('POST', '/memberships', { ...v, ...sent(more.read()), ...(x ? { person_id: x.id } : pickPerson(people, v.name)) }); done(`Member until ${longDay(r.ends_on)}.`); }, 'Add membership', 'Lasts 12 months. If they are already a member, the new year follows on. Members must be 18 or over.', { extra: () => more.node });
         inputs.plan_id.addEventListener('change', () => { inputs.amount_cents.value = (plans.find((p) => p.id === inputs.plan_id.value).price_cents / 100).toFixed(2); });
     }
 
@@ -802,11 +823,13 @@
         const state = (m) => (m.status === 'cancelled' ? pill('Ended', 'bad') : m.ends_on < d.today ? pill('Run out') : m.starts_on > d.today ? pill('Starts later') : soon.includes(m) ? pill('Renew soon', 'warn') : pill('Active', 'good'));
         const edit = (m) => openForm(`${m.name}’s membership`, [{ name: 'plan_id', label: 'Plan', options: plans.map((p) => [p.id, p.name]), value: m.plan_id }, { name: 'status', label: 'Status', options: [['active', 'Counts as a member'], ['cancelled', 'Ended early']], value: m.status }, { name: 'starts_on', label: 'From', type: 'date', value: m.starts_on }, { name: 'ends_on', label: 'Until', type: 'date', value: m.ends_on }],
             async (v) => { await admin('PATCH', '/memberships/' + m.id, v); done('Membership changed.'); }, 'Save', 'This changes the plan and dates only. To give money back, use Payments.');
+        const sizes = Object.entries(active.reduce((o, m) => { if (m.size) o[m.size] = (o[m.size] || 0) + 1; return o; }, {}));
+        const month = Number(d.today.slice(5, 7)), cakes = active.filter((m) => m.birth_month === month).sort((a, b) => a.birth_day - b.birth_day);
         const money = d.rows.reduce((n, m) => n + (m.amount_cents || 0) - (m.refunded_cents || 0), 0);
         return [
             el('div', { cls: 'bar' }, el('h1', {}, 'Memberships'), el('a', { cls: 'button', href: '/api/admin/export/memberships', download: true }, 'Export'), button('Add a member', act(() => memberForm()), 'primary')),
-            el('div', { cls: 'tiles' }, tile('Active members', active.length), tile('Renew within 45 days', soon.length, soon.map((m) => m.name).slice(0, 3).join(', ')), tile('Paid so far', euro(money), 'After refunds'), tile('No plan or dates yet', d.undated.length, 'They still get the member discount')),
-            card('Members', 'Memberships bought on the website are added by themselves.', table(['Member', 'Plan', 'From', 'Until', '#Paid', '', ''], d.rows.map((m) => [[button(m.name, () => openPerson(m.person_id), 'textlink'), m.email ? el('small', {}, m.email) : null], m.plan, longDay(m.starts_on), longDay(m.ends_on), m.amount_cents ? [euro(m.amount_cents - m.refunded_cents), el('small', {}, NAMES[m.method])] : '–', state(m), button('Change', () => edit(m), 'small')]), 'No memberships with dates yet. Add each member with their plan and the date they paid.')),
+            el('div', { cls: 'tiles' }, tile('Active members', active.length), tile('Renew within 45 days', soon.length, soon.map((m) => m.name).slice(0, 3).join(', ')), tile('Paid so far', euro(money), 'After refunds'), tile('No plan or dates yet', d.undated.length, 'They still get the member discount'), tile('T-shirt sizes', sizes.length ? sizes.reduce((n, [, c]) => n + c, 0) : '–', sizes.map(([s, n]) => `${n} × ${s}`).join(', ') || 'None given yet'), tile(`Birthdays in ${MONTHS[month - 1]}`, cakes.length, cakes.map((m) => `${m.name}, ${m.birth_day}`).join('; '))),
+            card('Members', 'Memberships bought on the website are added by themselves.', table(['', 'Member', 'Details', 'Plan', 'From', 'Until', '#Paid', '', ''], d.rows.map((m) => [el('span', { cls: 'who-face' }, face(m)), [button(m.name, () => openPerson(m.person_id), 'textlink'), m.email ? el('small', {}, m.email) : null, m.show_on_site && m.status === 'active' ? pill('On the website') : null], [[m.age && `Age ${m.age}`, m.size && `Size ${m.size}`].filter(Boolean).join(', ') || '–', el('small', {}, m.interests.map((i) => SPORTS[i]).join(', '))], m.plan, longDay(m.starts_on), longDay(m.ends_on), m.amount_cents ? [euro(m.amount_cents - m.refunded_cents), el('small', {}, NAMES[m.method])] : '–', state(m), button('Change', () => edit(m), 'small')]), 'No memberships with dates yet. Add each member with their plan and the date they paid.')),
             d.undated.length ? card('Members without a plan or dates', 'They are marked as members, mostly from the old spreadsheet. Add their plan and start date when you have them.', table(['Name', ''], d.undated.map((p) => [button(p.name, () => openPerson(p.id), 'textlink'), button('Add plan and dates', act(() => memberForm(p)), 'small')]))) : null,
         ];
     }
@@ -833,6 +856,19 @@
         ];
     }
 
+    /* ---------- Captain/Coach logins ---------- */
+    function staffCard(staff) {
+        const PASSWORD = { name: 'password', label: 'Password', type: 'password', full: true, required: false, hint: 'At least 12 characters, and not your own. Leave it empty and we make one up.' };
+        const show = (name, code) => { render(); if (!code) { done(`${name} can sign in with the password you chose.`); return; }
+            openPanel(false, el('h2', {}, `${name}’s password`), el('p', { cls: 'code' }, code), el('p', {}, 'Send it to them privately now. For safety it isn’t shown again. If it’s lost, make a new one.'), el('div', { cls: 'actions' }, button('Copy', act(() => copy(`Your BASCI Captain/Coach password: ${code}\nSign in at ${location.origin}/club-admin.html`, 'Copied.'))), button('Done', () => dialog.close(), 'primary'))); };
+        return card('Who can sign in', 'Two kinds of login, each with its own password.', table(['Login', 'Can use', '', ''], [
+            [[el('strong', {}, 'Super Admin'), el('small', {}, 'You')], 'Everything', '', ''],
+            ...staff.map((m) => [[el('strong', {}, m.name), el('small', {}, `Captain/Coach, since ${longDay(m.created_at.slice(0, 10))}`)], 'Games and events', button('New password', () => openForm(`New password for ${m.name}`, [PASSWORD], async (v) => show(m.name, (await admin('PATCH', '/staff/' + m.id, v)).code), 'Change password', 'The old password stops working straight away, and anyone signed in with it is signed out.'), 'small'),
+                button('Remove', () => confirmForm(`Remove ${m.name}?`, 'They are signed out and their password stops working straight away.', 'Remove', async () => { await admin('DELETE', '/staff/' + m.id); done('Login removed.'); }), 'small danger')])]),
+            el('p', { cls: 'muted' }, 'A Captain/Coach adds and runs games and events, players, teams and “Who’s free?”. They can’t see balances, payments, members’ details or settings.'),
+            button('Add a Captain/Coach login', () => openForm('Add a Captain/Coach login', [{ name: 'name', label: 'Name', full: true, placeholder: 'Captain, or the person’s name' }, PASSWORD], async (v) => show(v.name, (await admin('POST', '/staff', v)).code), 'Add login', 'Give each person their own, or share one between all captains and coaches.')));
+    }
+
     /* ---------- Settings ---------- */
     async function settings() {
         const [plans, rules, staff, log] = await Promise.all(['/plans', '/settings', '/staff', '/audit'].map((p) => admin('GET', p)));
@@ -850,14 +886,9 @@
                     ['Known players may join and pay later until they owe', euro(rules.owe_limit_cents), change('Pay-later limit', [{ name: 'owe_limit_cents', label: 'Limit (€)', type: 'money', max: 200, value: rules.owe_limit_cents, hint: '0 means everyone pays before they play. New players always pay first.' }])],
                     ['Charge players automatically after a game', off(rules.auto_charge_hours, `${rules.auto_charge_hours} hours after it ends`), change('Automatic charging', [number('auto_charge_hours', 'Hours after the game ends', 168, '0 turns it off, so you charge each game yourself.')])],
                     ['Players can cancel by themselves until', `${rules.cancel_hours} hours before`, change('Cancelling', [number('cancel_hours', 'Hours before the game', 168)])],
-                    ['Show teams on the website', off(rules.teams_hours, `${rules.teams_hours} hours before the game`), change('Showing teams', [number('teams_hours', 'Hours before the game', 72, '0 waits until you or a manager choose Show on website.')])],
+                    ['Show teams on the website', off(rules.teams_hours, `${rules.teams_hours} hours before the game`), change('Showing teams', [number('teams_hours', 'Hours before the game', 72, '0 waits until someone chooses Show on website.')])],
                     ['SumUp’s fee, for the reports', `${rules.fee_pct}%`, change('SumUp fee', [number('fee_pct', 'Fee (%)', 20, 'Find it in your SumUp account.')])]])),
-                card('Managers', 'A manager can add players, mark attendance, set positions and make teams. They can’t see balances, payments or contact details.', table(['Name', 'Added', ''], staff.map((m) => [m.name, longDay(m.created_at.slice(0, 10)), button('Remove', () => confirmForm(`Remove ${m.name}?`, 'Their code stops working straight away.', 'Remove', async () => { await admin('DELETE', '/staff/' + m.id); done('Manager removed.'); }), 'small danger')]), 'No managers yet.'),
-                    button('Add manager', () => openForm('Add a manager', [{ name: 'name', label: 'Name', full: true }], async (v) => {
-                        const { code } = await admin('POST', '/staff', v);
-                        render();
-                        openPanel(false, el('h2', {}, `${v.name}’s sign-in code`), el('p', { cls: 'code' }, code), el('p', {}, 'Send it to them privately now. For safety it isn’t shown again; if it’s lost, remove them and add them again.'), el('div', { cls: 'actions' }, button('Copy', act(() => copy(`Your BASCI manager code: ${code}\nSign in at ${location.origin}/club-admin.html`, 'Copied.'))), button('Done', () => dialog.close(), 'primary')));
-                    }, 'Create code'))),
+                staffCard(staff),
                 card('Membership plans', null, table(['Plan', '#12 months', 'On sale', ''], plans.map((p) => [p.name, euro(p.price_cents), p.active ? pill('Yes', 'good') : pill('No'), button('Change', () => planForm(p), 'small')])), button('Add plan', () => planForm())),
                 card('Links', null, table(['Link', 'Address', ''], [['WhatsApp group', 'whatsapp'], ['Old SumUp football link', 'football_link'], ['Old SumUp jersey link', 'jersey_link']].map(([label, key]) => [label, el('a', { href: rules[key], target: '_blank', rel: 'noopener', cls: 'wrap' }, rules[key].replace('https://', '')), change(label, [{ name: key, label: 'Address', type: 'url', value: rules[key], full: true }])])))),
             card('Recent activity', 'The latest 100 changes', table(['When', 'Who', 'What', 'Details'], log.map((a) => [el('span', { cls: 'nowrap' }, stamp(a.at)), a.who, a.action, a.detail]))),
@@ -882,10 +913,10 @@
     });
 
     /* ---------- Navigation ---------- */
-    const TABS = { home: ['Home', home], sessions: ['Games', sessions], people: ['Players', people], money: ['Money', money], settings: ['Settings', settings],
-        events: ['Events', events, 'sessions'], log: ['Game log', log, 'sessions'], payments: ['Payments', payments, 'money'], expenses: ['Costs', expenses, 'money'], memberships: ['Memberships', memberships, 'money'], jerseys: ['Jerseys', jerseys, 'money'], overview: ['Reports', overview, 'money'] };
+    const TABS = { home: ['Home', home], sessions: ['Games', sessions], events: ['Events', events], people: ['Players', people], money: ['Money', money], settings: ['Settings', settings],
+        log: ['Game log', log, 'sessions'], payments: ['Payments', payments, 'money'], expenses: ['Costs', expenses, 'money'], memberships: ['Memberships', memberships, 'money'], jerseys: ['Jerseys', jerseys, 'money'], overview: ['Reports', overview, 'money'] };
     const parent = (tab) => TABS[tab][2] || tab;
-    const allowed = () => (isAdmin() ? Object.keys(TABS) : ['home', 'sessions', 'people']);
+    const allowed = () => (isAdmin() ? Object.keys(TABS) : ['home', 'sessions', 'events']);
     /** The pages that belong together, shown above them. */
     function related(tab, id) {
         const top = parent(tab);
@@ -911,7 +942,7 @@
     window.addEventListener('hashchange', () => { if (!$('app').hidden) { dialog.close(); render(); scrollTo(0, 0); } });
     async function start() {
         user = await api('GET', '/admin/me');
-        $('who').textContent = isAdmin() ? '' : user.name;
+        $('who').textContent = isAdmin() ? 'Super Admin' : `${user.name}, Captain/Coach`;
         $('alerts').hidden = !isAdmin();
         $('tabs').replaceChildren(...allowed().filter((k) => !TABS[k][2]).map((k) => el('button', { type: 'button', 'data-tab': k, onclick: () => { if (location.hash === '#' + k) render(); else location.hash = k; } }, TABS[k][0])));
         $('login').hidden = true;

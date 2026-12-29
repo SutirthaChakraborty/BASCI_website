@@ -27,7 +27,7 @@ export function autoTeams(players, count = 2, random = null) {
   return teams;
 }
 
-/** The teams for a session: the manager's saved ones kept up to date with the player list, or automatic ones. */
+/** The teams for a session: the ones saved by hand kept up to date with the player list, or automatic ones. */
 export function teamsFor(session, players, random = null) {
   const saved = session.teams ? JSON.parse(session.teams) : null;
   if (!saved) return { auto: true, teams: autoTeams(players, 2, random).map((list, i) => ({ name: NAMES[i], players: list })) };

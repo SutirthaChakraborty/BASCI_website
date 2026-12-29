@@ -46,7 +46,7 @@
         <div class="container">
             <div class="page-header__content">
                 <h1 class="page-header__title">Join the squad</h1>
-                <p class="page-header__subtitle">One payment covers 12 months. It does not renew automatically.</p>
+                <p class="page-header__subtitle">One payment covers 12 months. It does not renew automatically. Members are 18 or over.</p>
             </div>
         </div>
     </section>
@@ -60,6 +60,7 @@
                     <label>Email <input name="email" type="email" autocomplete="email" maxlength="200" required></label>
                     <label>Phone (optional) <input name="phone" type="tel" autocomplete="tel" maxlength="30"></label>
                 </fieldset>
+                <div id="profile"></div>
                 <p>Every plan includes a club T-shirt, priority entry to events and training, and free or discounted entry to some events. The club keeps your details and payment record to manage your membership. See <a href="privacy.html" target="_blank" rel="noopener">how we use your details</a>.</p>
                 <p class="club-form__error" id="joinError" role="alert"></p>
                 <button class="btn btn--primary btn--block" id="joinSubmit">Pay</button>
@@ -124,6 +125,7 @@
     <script src="../js/main.js" defer onerror="document.documentElement.classList.remove('js')"></script>
     <script src="../js/motion.js" defer></script>
     <script src="../js/club/core.js"></script>
+    <script src="../js/club/profile.js"></script>
     <script src="../js/club/join.js"></script>
 </body>
 </html>

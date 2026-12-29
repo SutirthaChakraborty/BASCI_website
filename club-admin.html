@@ -14,7 +14,12 @@
         <form id="loginForm">
             <img src="assets/images/logo.png" alt="" width="72" height="72">
             <h1>BASCI Club Admin</h1>
-            <label>Password or manager code <input type="password" name="password" autocomplete="current-password" required></label>
+            <fieldset class="roles">
+                <legend>Who is signing in?</legend>
+                <label><input type="radio" name="role" value="captain" required><span>Captain/Coach<small>Games and events</small></span></label>
+                <label><input type="radio" name="role" value="admin"><span>Super Admin<small>Everything</small></span></label>
+            </fieldset>
+            <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
             <p class="error" id="loginError" role="alert"></p>
             <button class="primary">Sign in</button>
             <a href="index.html">Back to the website</a>
@@ -32,6 +37,7 @@
     <p id="toast" role="status"></p>
     <div id="tip" hidden></div>
     <script src="js/club/core.js"></script>
+    <script src="js/club/profile.js"></script>
     <script src="js/club/charts.js"></script>
     <script src="js/club/admin.js"></script>
 </body>

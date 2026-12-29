@@ -7,19 +7,25 @@ import { insights } from './insights.js';
 import { findPlaces } from './places.js';
 import * as polls from './polls.js';
 import * as records from './records.js';
+import { avatarImage } from './profile.js';
+import { sharePage } from './share.js';
 
 async function login({ request, env, url, data }) {
   await rateLimit(env.DB, `login:${clientIp(request)}`, 8, 15);
   const user = await signIn(env, data.password);
-  if (!user) throw new HttpError(401, 'Incorrect password or code.');
+  // Each sign-in button only takes its own password. The poster page has one box for both.
+  if (!user || (data.role && data.role !== user.role)) throw new HttpError(401, data.role === 'captain' ? 'That isn’t a Captain/Coach password.' : data.role === 'admin' ? 'That isn’t the Super Admin password.' : 'Incorrect password.');
   return json({ role: user.role }, 200, { 'set-cookie': await staffCookie(env, user, url.protocol === 'https:') });
 }
 
-// Who may use a route: anyone, 'manager' (managers and the admin) or 'admin' only. Admin routes default to 'admin'.
+// Who may use a route: anyone, 'captain' (Captain/Coach logins and the Super Admin) or 'admin', the Super Admin only.
+// Captains run games and events. Money, members, contact details and settings are the Super Admin's.
 const routes = [
   ['GET', '/api/plans', open.plans, 'anyone'],
   ['GET', '/api/club', open.club, 'anyone'],
   ['GET', '/api/sessions', open.sessions, 'anyone'],
+  ['GET', '/api/members', open.members, 'anyone'],
+  ['GET', '/api/avatar/:id', avatarImage, 'anyone'],
   ['POST', '/api/book', open.book, 'anyone'],
   ['POST', '/api/join', open.join, 'anyone'],
   ['POST', '/api/order', open.order, 'anyone'],
@@ -35,26 +41,26 @@ const routes = [
 
   ['POST', '/api/admin/login', login, 'anyone'],
   ['POST', '/api/admin/logout', () => json({ ok: true }, 200, { 'set-cookie': clearCookie }), 'anyone'],
-  ['GET', '/api/admin/me', ({ user }) => json(user), 'manager'],
-  ['GET', '/api/admin/sessions', admin.listSessions, 'manager'],
-  ['GET', '/api/admin/sessions/:id', admin.getSession, 'manager'],
-  ['POST', '/api/admin/sessions/:id/players', admin.addPlayers, 'manager'],
-  ['PUT', '/api/admin/sessions/:id/teams', admin.saveTeams, 'manager'],
-  ['PATCH', '/api/admin/bookings/:id', admin.updateBooking, 'manager'],
-  ['GET', '/api/admin/people', admin.listPeople, 'manager'],
-  ['PATCH', '/api/admin/people/:id', admin.updatePerson, 'manager'],
-  ['POST', '/api/admin/positions', admin.updatePositions, 'manager'],
-  ['GET', '/api/admin/polls', polls.listPolls, 'manager'],
+  ['GET', '/api/admin/me', ({ user }) => json(user), 'captain'],
+  ['GET', '/api/admin/sessions', admin.listSessions, 'captain'],
+  ['GET', '/api/admin/sessions/:id', admin.getSession, 'captain'],
+  ['POST', '/api/admin/sessions/:id/players', admin.addPlayers, 'captain'],
+  ['PUT', '/api/admin/sessions/:id/teams', admin.saveTeams, 'captain'],
+  ['PATCH', '/api/admin/bookings/:id', admin.updateBooking, 'captain'],
+  ['GET', '/api/admin/people', admin.listPeople, 'captain'],
+  ['PATCH', '/api/admin/people/:id', admin.updatePerson, 'captain'],
+  ['POST', '/api/admin/positions', admin.updatePositions],
+  ['GET', '/api/admin/polls', polls.listPolls, 'captain'],
 
   ['GET', '/api/admin/insights', insights],
-  ['GET', '/api/admin/places', findPlaces],
-  ['POST', '/api/admin/sessions', admin.createSessions],
-  ['PUT', '/api/admin/sessions/:id', admin.updateSession],
-  ['POST', '/api/admin/sessions/:id/confirm', admin.confirmSession],
-  ['POST', '/api/admin/sessions/:id/move', admin.moveSession],
-  ['POST', '/api/admin/polls', polls.createPoll],
-  ['PATCH', '/api/admin/polls/:id', polls.updatePoll],
-  ['DELETE', '/api/admin/polls/:id', polls.deletePoll],
+  ['GET', '/api/admin/places', findPlaces, 'captain'],
+  ['POST', '/api/admin/sessions', admin.createSessions, 'captain'],
+  ['PUT', '/api/admin/sessions/:id', admin.updateSession, 'captain'],
+  ['POST', '/api/admin/sessions/:id/confirm', admin.confirmSession, 'captain'],
+  ['POST', '/api/admin/sessions/:id/move', admin.moveSession, 'captain'],
+  ['POST', '/api/admin/polls', polls.createPoll, 'captain'],
+  ['PATCH', '/api/admin/polls/:id', polls.updatePoll, 'captain'],
+  ['DELETE', '/api/admin/polls/:id', polls.deletePoll, 'captain'],
   ['POST', '/api/admin/sessions/:id/settle', admin.settle],
   ['POST', '/api/admin/sessions/:id/unsettle', admin.unsettle],
   ['GET', '/api/admin/payments', admin.listPayments],
@@ -71,7 +77,7 @@ const routes = [
   ['PATCH', '/api/admin/memberships/:id', records.updateMembership],
   ['GET', '/api/admin/log', records.gameLog],
   ['POST', '/api/admin/log/fill', records.fillRecords],
-  ['PATCH', '/api/admin/sessions/:id/record', records.updateRecord],
+  ['PATCH', '/api/admin/sessions/:id/record', records.updateRecord, 'captain'],
   ['PATCH', '/api/admin/payments/:id', records.updatePayment],
   ['DELETE', '/api/admin/payments/:id', records.deletePayment],
   ['GET', '/api/admin/orders', records.listOrders],
@@ -90,6 +96,7 @@ const routes = [
   ['PUT', '/api/admin/settings', admin.updateSettings],
   ['GET', '/api/admin/staff', admin.listStaff],
   ['POST', '/api/admin/staff', admin.addStaff],
+  ['PATCH', '/api/admin/staff/:id', admin.updateStaff],
   ['DELETE', '/api/admin/staff/:id', admin.removeStaff],
   ['GET', '/api/admin/notifications', admin.listNotifications],
   ['POST', '/api/admin/notifications/read', admin.readNotifications],
@@ -101,13 +108,14 @@ async function handle(request, env) {
   const url = new URL(request.url);
   if (url.pathname === '/demo-checkout') return open.demoCheckout({ request, env, url });
   if (url.pathname === '/api/sumup-webhook' && request.method === 'POST') return open.sumupWebhook({ request, env });
+  if (url.pathname.startsWith('/g/')) return sharePage({ env, url });
   if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
 
   const route = routes.find((r) => r.method === request.method && r.re.test(url.pathname));
   let user = null;
   if (route?.role !== 'anyone' && url.pathname.startsWith('/api/admin/')) user = await readStaff(request, env);
   if (!route) throw new HttpError(404, 'Not found.');
-  if (route.role === 'admin' && user.role !== 'admin') throw new HttpError(403, 'Only the club admin can do this.');
+  if (route.role === 'admin' && user.role !== 'admin') throw new HttpError(403, 'Only the Super Admin can do this.');
   const write = request.method !== 'GET';
   // Browsers always send Origin on cross-site writes, so this blocks other sites from acting for a signed-in admin.
   const origin = request.headers.get('origin');

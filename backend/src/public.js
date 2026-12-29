@@ -3,6 +3,7 @@ import { IS_MEMBER, announceNewPlayer, balances, claimPlace, demoAllowed, expire
 import { playerToken, readPlayer } from './auth.js';
 import { teamsFor } from './teams.js';
 import { whereIs } from './places.js';
+import { AVATAR, profileOf, profileWork, readProfile } from './profile.js';
 
 export const POSITIONS = ['GK', 'DEF', 'MID', 'FWD', 'ANY'];
 const MIN_CARD = 100; // smallest card payment, in cents
@@ -21,7 +22,9 @@ export async function club({ env, url }) {
 export async function sessions({ env }) {
   const [list, players] = await env.DB.batch([
     env.DB.prepare(`SELECT s.*, (SELECT COUNT(*) FROM bookings b WHERE b.session_id = s.id AND ${LIVE}) taken
-      FROM sessions s WHERE s.status != 'cancelled' AND s.ends_at > ?2 ORDER BY s.starts_at LIMIT 24`).bind(now(), irishNow()),
+      FROM sessions s WHERE s.status != 'cancelled' AND s.ends_at > ?2
+        -- every event, however far ahead, and the next 24 games
+        AND (s.event IS NOT NULL OR s.id IN (SELECT g.id FROM sessions g WHERE g.event IS NULL AND g.status != 'cancelled' AND g.ends_at > ?2 ORDER BY g.starts_at LIMIT 24)) ORDER BY s.starts_at LIMIT 100`).bind(now(), irishNow()),
     env.DB.prepare(`SELECT b.id, b.session_id, b.name, b.hide_name, pe.position, pe.rating FROM bookings b JOIN sessions s ON s.id = b.session_id JOIN people pe ON pe.id = b.person_id
       WHERE b.status = 'confirmed' AND s.status != 'cancelled' AND s.ends_at > ? ORDER BY b.created_at`).bind(irishNow()),
   ]);
@@ -32,11 +35,19 @@ export async function sessions({ env }) {
     const shown = (p) => ({ name: p.hide_name ? null : first(p.name), position: p.position });
     const ready = s.sport === 'football' && s.confirmed_at && mine.length >= 4 && (s.teams_published || (hours && s.starts_at <= irishIn(hours)));
     return {
-      id: s.id, sport: s.sport, event: s.event, about: s.about, title: s.title, starts_at: s.starts_at, ends_at: s.ends_at, venue: s.venue, where: whereIs(s), price_cents: s.price_cents, pricing: s.pricing,
+      id: s.id, sport: s.sport, event: s.event, event_label: s.event_label, about: s.about, title: s.title, starts_at: s.starts_at, ends_at: s.ends_at, venue: s.venue, where: whereIs(s), price_cents: s.price_cents, pricing: s.pricing,
       capacity: s.capacity, taken: s.taken, open: s.status === 'open' && s.starts_at > irishNow(), confirmed: Boolean(s.confirmed_at), needed: s.min_players, moved_from: s.moved_from, players: mine.map(shown),
       teams: ready ? teamsFor(s, mine).teams.map((t) => ({ name: t.name, players: t.players.map(shown) })) : null,
     };
   }));
+}
+
+/** Members who agreed to be shown: first name, avatar, sports and the year they joined. Nothing else leaves the server. */
+export async function members({ env }) {
+  const rows = await all(env.DB.prepare(`SELECT pe.name, pe.interests, ${AVATAR('pe.id')}, (SELECT MIN(m.starts_on) FROM memberships m WHERE m.person_id = pe.id AND m.starts_on IS NOT NULL) since,
+    (SELECT MAX(m.created_at) FROM memberships m WHERE m.person_id = pe.id AND m.status = 'active') latest
+    FROM people pe WHERE pe.show_on_site = 1 AND pe.archived = 0 AND ${IS_MEMBER('pe', '?1')} ORDER BY latest DESC, pe.created_at DESC LIMIT 300`).bind(irishNow().slice(0, 10)));
+  return json(rows.map((p) => ({ name: first(p.name), avatar: p.avatar, interests: p.interests ? p.interests.split(',') : [], since: p.since ? p.since.slice(0, 4) : null })));
 }
 
 /* ---------- The player's own page ---------- */
@@ -62,6 +73,7 @@ export async function me({ request, env }) {
   const games = (await db.prepare(`SELECT COUNT(*) n FROM bookings b JOIN sessions s ON s.id = b.session_id WHERE b.person_id = ? AND b.status = 'confirmed' AND s.status != 'cancelled' AND s.starts_at < ? AND COALESCE(b.attended, 1) = 1`).bind(p.id, irishNow()).first()).n;
   return json({
     name: p.name.trim(), position: p.position, ask_position: p.position === 'ANY' && !p.position_chosen, phone: p.phone, email: p.email, member: Boolean(member.m), member_until: term.e, discount_pct: member.m ? c.discount_pct : 0,
+    ...profileOf({ ...p, avatar: (await db.prepare('SELECT id FROM avatars WHERE person_id = ?').bind(p.id).first())?.id }),
     ...bal, can_owe_cents: p.is_new ? 0 : c.owe_limit_cents, games, ledger, called_off: calledOff, answers: Object.fromEntries(answers.map((a) => [a.date_id, a.answer])),
     bookings: bookings.map((b) => ({ ...b, can_cancel: b.status === 'pending' || Boolean(b.moved_from) || b.starts_at > irishIn(c.cancel_hours) })),
   });
@@ -70,7 +82,11 @@ export async function updateMe({ request, env, data }) {
   const p = await mustBePlayer(request, env);
   const mail = data.email ? email(data.email) : p.email;
   if (mail !== p.email && await env.DB.prepare('SELECT 1 FROM people WHERE email = ? AND id != ?').bind(mail, p.id).first()) throw new HttpError(409, 'That email is already used by another player. Ask the club to join the two records.');
-  await env.DB.prepare('UPDATE people SET position = ?, position_chosen = 1, phone = ?, email = ? WHERE id = ?').bind(oneOf(data.position, POSITIONS, 'Position'), optional(data.phone, 'Phone', 30), mail, p.id).run();
+  const profile = readProfile(data);
+  const set = { ...profile.set, email: mail };
+  if ('position' in data) Object.assign(set, { position: oneOf(data.position, POSITIONS, 'Position'), position_chosen: 1 });
+  if ('phone' in data) set.phone = optional(data.phone, 'Phone', 30);
+  await env.DB.batch(profileWork(env.DB, p.id, { set, avatar: profile.avatar }));
   return json({ ok: true });
 }
 
@@ -148,11 +164,15 @@ export async function join(ctx) {
   const plan = await db.prepare('SELECT * FROM plans WHERE id = ? AND active = 1').bind(text(data.plan_id, 'Plan')).first();
   if (!plan) throw new HttpError(409, 'That plan is not available.');
   mustTakePayments(env, url);
+  const profile = readProfile(data, { complete: true });
   const who = await whoIs(ctx);
+  const own = who.known || who.created;
+  const details = JSON.stringify({ ...profile, own });
   const description = `${plan.name} (12 months)`;
   const open = await unfinished(db, who.person.id, 'membership', description);
+  if (open && own) await db.prepare(`UPDATE memberships SET details = ? WHERE person_id = ? AND plan_id = ? AND status = 'pending' AND payment_id IN (SELECT id FROM payments WHERE status = 'pending')`).bind(details, who.person.id, plan.id).run();
   return withToken(env, who, open || { url: await startCheckout(env, url, { personId: who.person.id, name: who.person.name.trim(), kind: 'membership', description, amount: plan.price_cents },
-    (paymentId) => db.prepare(`INSERT INTO memberships (id, person_id, plan_id, payment_id, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)`).bind(id(), who.person.id, plan.id, paymentId, now())) });
+    (paymentId) => db.prepare(`INSERT INTO memberships (id, person_id, plan_id, payment_id, status, created_at, details) VALUES (?, ?, ?, ?, 'pending', ?, ?)`).bind(id(), who.person.id, plan.id, paymentId, now(), details)) });
 }
 export async function order(ctx) {
   const { request, env, url, data } = ctx;

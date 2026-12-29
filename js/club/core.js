@@ -71,6 +71,16 @@ window.Club = (() => {
     const asUtc = (s) => new Date((s.length === 10 ? s + 'T00:00' : s) + ':00Z');
     const day = (s, opts = { weekday: 'short', day: 'numeric', month: 'short' }) => new Intl.DateTimeFormat('en-IE', { timeZone: 'UTC', ...opts }).format(asUtc(s));
     const time = (s) => s.slice(11, 16);
+    /* The short link opens the game ready to pay, and shows its name, time and price in the chat. */
+    const gameLink = (s) => `${location.origin}/g/${s.id.slice(0, 8)}`;
+    const inviteText = (s) => {
+        const left = s.capacity - s.taken;
+        return [s.title, `${day(s.starts_at, { weekday: 'long', day: 'numeric', month: 'long' })}, ${time(s.starts_at)}–${time(s.ends_at)}`, s.venue,
+            `${s.price_cents ? `${s.pricing === 'split' ? 'About ' : ''}${euro(s.price_cents)}` : 'Free'}, ${left} of ${s.capacity} places left.`, `Sign up${s.price_cents ? ' and pay' : ''} here: ${gameLink(s)}`].join('\n');
+    };
+    /** A link that opens WhatsApp with the message written: the sender only picks the chat. */
+    const whatsapp = (text, label = 'Share on WhatsApp', cls = 'club-link') => el('a', { cls: `${cls} share`, href: `https://wa.me/?text=${encodeURIComponent(text)}`, target: '_blank', rel: 'noopener' },
+        el('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true', fill: 'currentColor' }, el('path', { d: 'M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2c-1.6 0-3-.4-4.3-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1-1.3-.6-2.4-1.5-3.2-2.8-.2-.3 0-.4.1-.6l.4-.5.2-.4v-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.4.1-.7.3-.8.8-1.1 1.8-.8 2.9.5 1.6 1.5 2.9 2.9 4 1.5 1.2 3 1.8 4.4 1.7.9-.1 1.9-.8 2.1-1.5.2-.4.2-.8.1-.9l-.5-.2Z' })), el('span', {}, label));
     const POSITIONS = { GK: 'Goalkeeper', DEF: 'Defender', MID: 'Midfielder', FWD: 'Forward', ANY: 'Anywhere' };
 
     /** Each team on its own half pitch, attackers at the top. `onpick` makes the shirts selectable. */
@@ -89,5 +99,5 @@ window.Club = (() => {
                 el('div', { cls: 'pitch__field' }, rows.map((r) => el(onpick ? 'div' : 'ul', { cls: 'pitch__row' }, r.map(shirt)))));
         }));
     }
-    return { map, el, api, me, remember, whoFields, details, euro, day, time, pitch, POSITIONS };
+    return { map, el, api, me, remember, whoFields, details, euro, day, time, pitch, gameLink, inviteText, whatsapp, POSITIONS };
 })();

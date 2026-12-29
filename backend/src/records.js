@@ -2,9 +2,10 @@
 import { HttpError, addYear, all, audit, bad, date, dateTime, dmy, email, euro, id, int, irishNow, json, now, oneOf, optional, text, today } from './util.js';
 import { findOrCreatePerson, gameNote, insertPayment, nextTerm } from './payments.js';
 import { MANUAL, findPerson, findSession, pastDate } from './admin.js';
+import { AVATAR, profileOf, profileWork, readProfile } from './profile.js';
 
 /* ---------- Game log ---------- */
-const LOG_SQL = `SELECT s.id, s.title, s.sport, s.event, s.starts_at, s.ends_at, s.venue, s.source, s.status, s.note, s.settled_at, s.pitch_cost_cents, s.confirmed_at,
+const LOG_SQL = `SELECT s.id, s.title, s.sport, s.event, s.event_label, s.starts_at, s.ends_at, s.venue, s.source, s.status, s.note, s.settled_at, s.pitch_cost_cents, s.confirmed_at,
   (SELECT COUNT(*) FROM bookings b WHERE b.session_id = s.id AND b.status = 'confirmed' AND COALESCE(b.attended, 1) = 1) played,
   (SELECT COUNT(*) FROM bookings b WHERE b.session_id = s.id AND b.status = 'confirmed' AND b.attended = 0) no_shows,
   (SELECT COALESCE(-SUM(l.amount_cents), 0) FROM ledger l JOIN bookings b ON b.id = l.booking_id WHERE b.session_id = s.id) charged_cents,
@@ -71,11 +72,11 @@ export const historyOf = async (db, personId) => {
 /* ---------- Memberships ---------- */
 export const listMemberships = async ({ env }) => json({
   today: today(),
-  rows: await all(env.DB.prepare(`SELECT m.id, m.person_id, m.plan_id, m.status, m.starts_on, m.ends_on, trim(pe.name) name, pe.email, pl.name plan, p.amount_cents, p.refunded_cents, p.method, p.paid_on
+  rows: (await all(env.DB.prepare(`SELECT m.id, m.person_id, m.plan_id, m.status, m.starts_on, m.ends_on, trim(pe.name) name, pe.email, pe.birth_day, pe.birth_month, pe.birth_year, pe.gender, pe.size, pe.interests, pe.show_on_site, ${AVATAR('pe.id')}, pl.name plan, p.amount_cents, p.refunded_cents, p.method, p.paid_on
     FROM memberships m JOIN people pe ON pe.id = m.person_id JOIN plans pl ON pl.id = m.plan_id LEFT JOIN payments p ON p.id = m.payment_id
-    WHERE m.status != 'pending' AND m.starts_on IS NOT NULL ORDER BY m.ends_on DESC LIMIT 500`)),
+    WHERE m.status != 'pending' AND m.starts_on IS NOT NULL ORDER BY m.ends_on DESC LIMIT 500`))).map(({ birth_year, ...m }) => ({ ...m, ...profileOf({ ...m, birth_year }) })),
   // Given the discount by hand, with no plan or dates (mostly from the old spreadsheet).
-  undated: await all(env.DB.prepare(`SELECT id, trim(name) name FROM people pe WHERE member_flag = 1 AND archived = 0 AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.person_id = pe.id AND m.status = 'active' AND m.ends_on >= ?) ORDER BY name COLLATE NOCASE`).bind(today())),
+  undated: await all(env.DB.prepare(`SELECT id, trim(name) name, show_on_site, ${AVATAR('pe.id')} FROM people pe WHERE member_flag = 1 AND archived = 0 AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.person_id = pe.id AND m.status = 'active' AND m.ends_on >= ?) ORDER BY name COLLATE NOCASE`).bind(today())),
 });
 /** Add a member who paid by cash or bank, or an existing member with their original start date. */
 export async function addMembership(ctx) {
@@ -86,12 +87,15 @@ export async function addMembership(ctx) {
   const method = oneOf(data.method, MANUAL, 'Method');
   const amount = int(data.amount_cents, 'Amount in cents', 0, 100000);
   if (addYear(from) <= today()) throw bad('That membership would already have ended.');
+  const profile = readProfile(data);
+  if (!profile.set.adult_at) throw bad('Members must be 18 or over. Confirm that they are.');
   const person = data.person_id ? await findPerson(db, data.person_id) : (await findOrCreatePerson(db, { name: text(data.name, 'Name', 80), email: data.email ? email(data.email) : null, phone: optional(data.phone, 'Phone', 30) })).person;
   const [start, end] = await nextTerm(db, person.id, from);
   const paymentId = amount ? id() : null; // 0: the payment is already recorded, or there was none
   await db.batch([
     ...(amount ? [insertPayment(db, { id: paymentId, personId: person.id, name: person.name.trim(), kind: 'membership', description: `${plan.name} (12 months)`, amount, status: 'paid', method, paidOn: from })] : []),
-    db.prepare(`INSERT INTO memberships VALUES (?, ?, ?, ?, 'active', ?, ?, ?)`).bind(id(), person.id, plan.id, paymentId, start, end, now()),
+    db.prepare(`INSERT INTO memberships (id, person_id, plan_id, payment_id, status, starts_on, ends_on, created_at) VALUES (?, ?, ?, ?, 'active', ?, ?, ?)`).bind(id(), person.id, plan.id, paymentId, start, end, now()),
+    ...profileWork(db, person.id, profile),
     audit(ctx, 'Member added', `${person.name.trim()}, ${plan.name}, ${dmy(start)} to ${dmy(end)}, ${amount ? `${euro(amount)} ${method}` : 'no payment recorded'}`),
   ]);
   return json({ starts_on: start, ends_on: end }, 201);

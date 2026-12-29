@@ -7,7 +7,7 @@
     const T = window.Today;
     if (!box || !T || !window.CLUB_EVENTS) return;
     const root = box.dataset.calendar; // path from this page to the site root
-    const KINDS = { football: 'Weekly football', tournament: 'Tournaments', social: 'Social', women: 'Women', hike: 'Hikes', badminton: 'Badminton', cricket: 'Cricket' };
+    const KINDS = { football: 'Weekly football', tournament: 'Tournaments', social: 'Social and more', women: 'Women', hike: 'Hikes', badminton: 'Badminton', cricket: 'Cricket' };
     const ONE = { football: 'Weekly football', tournament: 'Tournament', social: 'Social', women: 'Women', hike: 'Hike', badminton: 'Badminton', cricket: 'Cricket' };
 
     const h = (tag, props = {}, ...kids) => {
@@ -21,23 +21,27 @@
         return n;
     };
 
-    const games = (await T.games()) || [];
-    const events = [
-        ...window.CLUB_EVENTS.map((e) => ({ ...e, start: e.on.length > 7 && e.from?.[0] ? `${e.on}T${e.from[0]}` : null, end: e.from?.[1] ? `${e.on}T${e.from[1]}` : null })),
-        ...games.map((g) => ({
-            on: g.starts_at.slice(0, 10), start: g.starts_at, end: g.ends_at, title: g.title, where: g.venue, game: g,
-            kind: g.event ? (KINDS[g.event] ? g.event : 'social') : g.sport === 'other' ? 'social' : g.sport,
-            note: !g.open ? 'Booking closed' : g.taken >= g.capacity ? 'Full' : `${g.moved_from ? 'New time. ' : ''}${g.confirmed ? 'Game on. ' : `Signing up: ${g.players.length} of ${g.needed} players needed. `}${g.capacity - g.taken} of ${g.capacity} places left`
-        }))
-    ];
+    let games = (await T.games()) || [];
+    let events = [];
     // The weekly sessions, for the year ahead. A bookable game takes the place of the plain entry on its day.
     const limit = Date.parse(T.day) + 365 * 864e5;
-    for (const w of window.CLUB_WEEK || []) {
-        for (let on = T.next(w.weekday); Date.parse(on) < limit; on = T.next(w.weekday, new Date(Date.parse(on) + 864e5).toISOString().slice(0, 10))) {
-            if (!events.some((e) => (e.on === on && e.kind === w.kind) || e.game?.moved_from?.slice(0, 10) === on)) events.push({ ...w, on, start: null, end: null, weekly: true });
+    function gather() {
+        events = [
+            ...window.CLUB_EVENTS.map((e) => ({ ...e, start: e.on.length > 7 && e.from?.[0] ? `${e.on}T${e.from[0]}` : null, end: e.from?.[1] ? `${e.on}T${e.from[1]}` : null })),
+            ...games.map((g) => ({
+                on: g.starts_at.slice(0, 10), start: g.starts_at, end: g.ends_at, title: g.title, where: g.venue, game: g,
+                kind: g.event ? (KINDS[g.event] ? g.event : 'social') : g.sport === 'other' ? 'social' : g.sport,
+                note: !g.open ? 'Booking closed' : g.taken >= g.capacity ? 'Full' : `${g.moved_from ? 'New time. ' : ''}${g.confirmed ? (g.event ? 'It’s going ahead. ' : 'Game on. ') : `Signing up: ${g.players.length} of ${g.needed} ${g.event ? 'people' : 'players'} needed. `}${g.capacity - g.taken} of ${g.capacity} places left`
+            }))
+        ];
+        for (const w of window.CLUB_WEEK || []) {
+            for (let on = T.next(w.weekday); Date.parse(on) < limit; on = T.next(w.weekday, new Date(Date.parse(on) + 864e5).toISOString().slice(0, 10))) {
+                if (!events.some((e) => (e.on === on && e.kind === w.kind) || e.game?.moved_from?.slice(0, 10) === on)) events.push({ ...w, on, start: null, end: null, weekly: true });
+            }
         }
+        events.sort((a, b) => a.on.localeCompare(b.on));
     }
-    events.sort((a, b) => a.on.localeCompare(b.on));
+    gather();
     // A month without a day counts as over once the month has passed.
     const isPast = (e) => (e.end ? T.at(e.end) < T.now() : e.on.length > 7 ? e.on < T.day : e.on < T.day.slice(0, 7));
 
@@ -68,11 +72,11 @@
             h('div', { class: 'cal__when' }, e.on.length > 7 ? [h('b', {}, String(Number(e.on.slice(8)))), T.say(e.on, { month: 'short', year: 'numeric' })] : [h('b', {}, T.say(`${e.on}-01`, { month: 'short' })), e.on.slice(0, 4)]),
             h('div', {},
                 h('h4', {}, e.title),
-                h('p', { class: 'cal__kind', style: `--kind: var(--${e.kind})` }, [ONE[e.kind], !past && e.on.length > 7 ? T.inWords(e.on) : null].filter(Boolean).join(', ')),
+                h('p', { class: 'cal__kind', style: `--kind: var(--${e.kind})` }, [e.game?.event_label || (e.game?.event === 'social' ? 'Meet and greet' : e.game?.event === 'other' ? 'Event' : ONE[e.kind]), !past && e.on.length > 7 ? T.inWords(e.on) : null].filter(Boolean).join(', ')),
                 time || e.where ? h('p', {}, [time, e.where].filter(Boolean).join(', ')) : null,
                 e.note ? h('p', {}, e.note) : null,
                 h('div', { class: 'cal__links' },
-                    e.game?.open && e.game.taken < e.game.capacity ? h('a', { href: `${root}pages/play.html` }, e.game.confirmed ? 'Book a place' : 'Register') : null,
+                    e.game?.open && e.game.taken < e.game.capacity ? h('a', { href: `${root}pages/play.html#book=${e.game.id}` }, e.game.confirmed ? 'Book a place' : 'Register') : null,
                     e.weekly ? h('a', { href: 'https://chat.whatsapp.com/BxOEwjvvwfD2DPd3N13Vkd', target: '_blank', rel: 'noopener' }, 'Join on WhatsApp') : null,
                     !past && e.on.length > 7 && !e.weekly ? h('button', { type: 'button', 'aria-label': `Add ${e.title} to my calendar`, onclick: () => save(e) }, 'Add to my calendar') : null,
                     e.photo ? h('a', { href: `${root}assets/images/${e.photo}`, target: '_blank', rel: 'noopener', 'aria-label': `See the picture: ${e.title}` }, 'See the picture') : null)));
@@ -149,4 +153,6 @@
         }
     }
     draw();
+    let drawn = JSON.stringify(games);
+    T.live((list) => { if (!list || JSON.stringify(list) === drawn) return; drawn = JSON.stringify(list); games = list; gather(); draw(); });
 })();

@@ -1,16 +1,16 @@
 (async () => {
     'use strict';
-    const { el, api, euro, day, time, pitch, map, POSITIONS, remember } = window.Club;
+    const { el, api, euro, day, time, pitch, map, POSITIONS, remember, profile, face, whatsapp, inviteText } = window.Club;
     const $ = (id) => document.getElementById(id);
     const dialog = $('bookDialog');
     const form = $('bookForm');
-    let whatsapp = 'https://chat.whatsapp.com/BxOEwjvvwfD2DPd3N13Vkd';
+    let group = 'https://chat.whatsapp.com/BxOEwjvvwfD2DPd3N13Vkd';
     let player = null;
     let chosen = null;
     if (new URLSearchParams(location.search).has('cancelled')) say('Your payment was cancelled and you have not been charged.');
 
     function say(message) { $('notice').textContent = message; $('notice').hidden = false; $('notice').scrollIntoView({ block: 'center' }); }
-    const whatsappLink = () => el('a', { cls: 'btn btn--primary', href: whatsapp, target: '_blank', rel: 'noopener' }, 'Join the WhatsApp group');
+    const whatsappLink = () => el('a', { cls: 'btn btn--primary', href: group, target: '_blank', rel: 'noopener' }, 'Join the WhatsApp group');
     /** Run an action from a button: no double clicks, errors shown on the page. */
     const act = (fn) => async (e) => {
         const b = e.currentTarget;
@@ -32,13 +32,25 @@
         return el('section', { cls: 'my-card', 'aria-label': 'Your account' }, ask,
             p.called_off.map((g) => el('p', { cls: 'my-card__off' }, `${g.title} on ${day(g.starts_at)} isn’t going ahead. Anything you paid is on your balance. If you’d like it back instead, ask the club.`)),
             el('div', { cls: 'my-card__top' },
-                el('div', {}, el('h2', {}, 'Your account'), el('p', {}, `${p.name} · ${p.games} ${p.games === 1 ? 'game' : 'games'} played`, p.member ? ' · Club member' : '')),
+                el('div', { cls: 'my-card__me' }, p.avatar ? face(p) : null, el('div', {}, el('h2', {}, 'Your account'), el('p', {}, `${p.name} · ${p.games} ${p.games === 1 ? 'game' : 'games'} played`, p.member ? ' · Club member' : ''))),
                 el('div', { cls: `my-card__balance ${owes ? 'is-owed' : ''}` }, el('span', {}, owes ? 'You owe' : 'Your balance'), el('strong', {}, euro(Math.abs(p.available))), p.reserved ? el('small', {}, `after ${euro(p.reserved)} for booked games`) : null)),
             el('div', { cls: 'my-card__pay' }, owes ? topUp(Math.max(100, -p.available), `Pay ${euro(Math.max(100, -p.available))} now`, 'btn--primary') : null,
                 [1000, 2000, 5000].map((c) => topUp(c, `Add ${euro(c)}`)),
                 el('form', { cls: 'my-card__other', onsubmit: (e) => { e.preventDefault(); act(async () => go(await api('POST', '/topup', { amount_cents: Math.round(Number(amount.value) * 100) })))({ currentTarget: e.submitter || e.target.querySelector('button') }); } }, amount, el('button', { cls: 'btn btn--sm btn--outline' }, 'Add'))),
-            el('div', { cls: 'my-card__row' }, p.ask_position ? null : el('label', {}, 'I play as ', position)),
+            el('div', { cls: 'my-card__row' }, p.ask_position ? null : el('label', {}, 'I play as ', position)), myDetails(p),
             p.ledger.length ? el('details', {}, el('summary', {}, 'Payments and games'), el('ul', { cls: 'my-ledger' }, p.ledger.map((l) => el('li', {}, el('span', {}, l.note, el('small', {}, day(l.on_date, { day: 'numeric', month: 'short', year: 'numeric' }))), el('strong', { cls: l.amount_cents < 0 ? 'is-out' : '' }, `${l.amount_cents > 0 ? '+' : ''}${euro(l.amount_cents)}`))))) : null);
+    }
+
+    /** Birthday, size, sports and avatar. What is saved here is what the club sees. */
+    function myDetails(p) {
+        const mine = profile(p, { show: p.member ? p.show_on_site : null });
+        const error = el('p', { cls: 'club-form__error', role: 'alert' }), save = el('button', { cls: 'btn btn--primary' }, 'Save my details');
+        return el('details', {}, el('summary', {}, 'My details and avatar'), el('form', { cls: 'club-form my-card__details', onsubmit: async (e) => {
+            e.preventDefault();
+            save.disabled = true;
+            error.textContent = '';
+            try { await api('PUT', '/me', mine.read()); await load(); say('Your details are saved.'); } catch (err) { error.textContent = err.message; save.disabled = false; }
+        } }, mine.node, error, el('div', {}, save)));
     }
 
     /** Above the games: whose account this is, and why the page knows. */
@@ -84,22 +96,22 @@
     function stage(s) {
         const n = s.players.length;
         if (s.event && s.confirmed) return null;
-        if (s.confirmed) return el('p', { cls: 'stage stage--on' }, el('strong', {}, 'Game on'), ' The pitch is booked.');
+        if (s.confirmed) return el('p', { cls: 'stage stage--on' }, el('strong', {}, s.event ? 'It’s going ahead' : 'Game on'), s.event ? '' : ' The pitch is booked.');
         const enough = n >= s.needed;
         return el('div', { cls: 'stage' }, el('p', {}, el('strong', {}, enough ? 'Enough players.' : `${n} of ${s.needed} ${s.event ? 'people' : 'players'} needed.`), enough ? ` The club is booking ${s.event ? 'it' : 'the pitch'} now.` : ` The club books ${s.event ? 'it' : 'the pitch'} when enough have signed up.`),
             el('div', { cls: 'stage__bar', 'aria-hidden': 'true' }, el('i', { style: `width: ${Math.min(100, Math.round(n / s.needed * 100))}%` })));
     }
-    const EVENTS = { tournament: 'Tournament', women: 'Women’s event', social: 'Social', badminton: 'Badminton', cricket: 'Cricket', hike: 'Hike', other: 'Event' };
+    const EVENTS = { tournament: 'Tournament', women: 'Women’s event', social: 'Meet and greet', badminton: 'Badminton', cricket: 'Cricket', hike: 'Hike', other: 'Event' };
     function card(s) {
         const left = Math.max(0, s.capacity - s.taken);
         const waiting = s.taken - s.players.length;
         return el('article', { cls: 'ticket', id: `game-${s.id}` },
             el('div', { cls: 'ticket__date' }, el('span', {}, day(s.starts_at, { weekday: 'short' })), el('strong', {}, day(s.starts_at, { day: 'numeric' })), el('span', {}, day(s.starts_at, { month: 'short' }))),
-            el('div', { cls: 'ticket__body' }, s.event ? el('p', { cls: 'ticket__kind' }, EVENTS[s.event]) : null, el('h3', {}, s.title), el('p', {}, `${time(s.starts_at)}–${time(s.ends_at)}, ${s.venue}`), s.moved_from ? el('p', { cls: 'ticket__moved' }, `New time. It was ${day(s.moved_from)}, ${time(s.moved_from)}.`) : null, s.about ? el('p', { cls: 'ticket__about' }, s.about) : null, place(s), stage(s),
+            el('div', { cls: 'ticket__body' }, s.event ? el('p', { cls: 'ticket__kind' }, s.event_label || EVENTS[s.event]) : null, el('h3', {}, s.title), el('p', {}, `${time(s.starts_at)}–${time(s.ends_at)}, ${s.venue}`), s.moved_from ? el('p', { cls: 'ticket__moved' }, `New time. It was ${day(s.moved_from)}, ${time(s.moved_from)}.`) : null, s.about ? el('p', { cls: 'ticket__about' }, s.about) : null, place(s), stage(s),
                 s.capacity <= 30 ? el('div', { cls: 'spots', role: 'img', 'aria-label': `${s.taken} of ${s.capacity} places taken` }, Array.from({ length: s.capacity }, (_, i) => el('i', { cls: i < s.players.length ? 'is-in' : i < s.taken ? 'is-paying' : '' }))) : null,
                 el('p', { cls: 'ticket__count' }, left ? `${left} of ${s.capacity} places left` : 'Full', waiting > 0 ? `, ${waiting} paying now` : ''),
                 s.players.length && !s.teams ? el('details', {}, el('summary', {}, `${s.confirmed && !s.event ? 'Who’s playing' : 'Who’s signed up'} (${s.players.length})`), el('ul', { cls: 'club-players' }, s.players.map((p) => el('li', {}, p.name || 'Player')))) : null),
-            el('div', { cls: 'ticket__buy' }, el('strong', {}, s.price_cents ? `${s.pricing === 'split' ? 'About ' : ''}${euro(s.price_cents)}` : 'Free'), buttons(s)),
+            el('div', { cls: 'ticket__buy' }, el('strong', {}, s.price_cents ? `${s.pricing === 'split' ? 'About ' : ''}${euro(s.price_cents)}` : 'Free'), buttons(s), s.open ? whatsapp(inviteText(s)) : null),
             s.teams ? el('div', { cls: 'ticket__teams' }, el('h4', {}, 'The teams'), pitch(s.teams)) : null);
     }
 
@@ -152,6 +164,7 @@
     function arrive(list) {
         const want = new URLSearchParams(location.hash.slice(1));
         const s = list.find((g) => g.id === want.get('book'));
+        if (!arrived && want.has('book') && !s) { arrived = true; say('That game is over or was called off. Here’s what’s coming up.'); }
         if (arrived || !s) return;
         arrived = true;
         if (POSITIONS[want.get('position')]) form.elements.position.value = want.get('position');
@@ -160,12 +173,12 @@
         ticket.classList.add('is-chosen');
         ticket.scrollIntoView({ block: 'center' });
     }
-    async function load() {
+    async function load({ quiet = false } = {}) {
         player = await window.Club.me();
-        $('me').replaceChildren(player ? myCard(player) : '');
+        if (!quiet || !$('me').querySelector('details[open]')) $('me').replaceChildren(player ? myCard(player) : '');
         $('whoIs').replaceChildren(player ? whoIs(player) : '');
         $('split').hidden = true;
-        const asking = polls();
+        const asking = quiet ? null : polls(); // answers being typed are left alone
         try {
             const list = await api('GET', '/sessions');
             $('split').hidden = !list.some((s) => s.pricing === 'split');
@@ -193,7 +206,10 @@
             if (err.status === 409) load();
         }
     });
+    // Coming back to the page: show the places and games as they are now.
+    let left = 0;
+    document.addEventListener('visibilitychange', () => { if (document.hidden) left = Date.now(); else if (left && Date.now() - left > 15000 && !dialog.open) load({ quiet: true }); });
     window.addEventListener('pageshow', (e) => { if (e.persisted) load(); }); // coming back from the payment page
-    api('GET', '/club').then((c) => { whatsapp = c.whatsapp; }).catch(() => { /* keep the built-in link */ });
+    api('GET', '/club').then((c) => { group = c.whatsapp; }).catch(() => { /* keep the built-in link */ });
     load();
 })();

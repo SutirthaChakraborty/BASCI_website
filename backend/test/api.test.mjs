@@ -31,7 +31,7 @@ const last = () => checkouts.get(lastId);
 const pay = async (c = last()) => { c.status = 'PAID'; c.transactions = [{ id: 'tx_' + c.id, status: 'SUCCESSFUL' }]; const r = await notice(c.id); assert.equal(r.status, 204); };
 const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 const newSession = async (o = {}) => {
-  const title = 'S' + Math.random().toString(36).slice(2);
+  const title = o.title ?? 'S' + Math.random().toString(36).slice(2);
   const r = await admin('POST', '/sessions', { sport: 'football', title, starts_at: day(3) + 'T15:00', ends_at: day(3) + 'T17:00', venue: 'Dublin', pricing: 'split', price_cents: 500, pitch_cost_cents: 7000, capacity: 4, confirmed: true, ...o });
   assert.equal(r.status, 201, JSON.stringify(r.data));
   return (await admin('GET', '/sessions')).data.filter((s) => s.title === title);
@@ -43,6 +43,9 @@ const live = async (s) => (await api('GET', '/api/sessions')).data.find((x) => x
 const person = async (name) => (await admin('GET', '/people')).data.rows.find((p) => p.name === name);
 const link = async (name) => (await admin('POST', `/people/${(await person(name)).id}/link`)).data.link.split('#me=')[1];
 const addKnown = async (name, extra = {}) => { const r = await admin('POST', '/people', { name, position: 'ANY', ...extra }); assert.equal(r.status, 201, JSON.stringify(r.data)); return r.data.id; };
+/** What everyone fills in to become a member. */
+const DETAILS = { birth_day: 5, birth_month: 3, age: 30, gender: 'woman', size: 'M', interests: ['football', 'hiking'], adult: true };
+const JPEG = 'data:image/jpeg;base64,' + Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xd9]).toString('base64');
 const cron = async () => { const r = await fetch(BASE + '/cdn-cgi/handler/scheduled'); assert.equal(r.status, 200, await r.text()); };
 
 before(async () => {
@@ -93,23 +96,6 @@ test('admin data needs a valid login', async () => {
 test('secrets and backend files are never served', async () => {
   for (const p of ['/.dev.vars', '/backend/.dev.vars', '/backend/private/import.sql', '/backend/src/index.js', '/.git/config']) assert.equal((await fetch(BASE + p)).status, 404, p);
   assert.equal((await fetch(BASE + '/demo-checkout?ref=x')).status, 404, 'practice checkout is off once SumUp is set');
-});
-test('managers can run teams but never see money or contacts', async () => {
-  const { data } = await admin('POST', '/staff', { name: 'Coach' });
-  const r = await api('POST', '/api/admin/login', { password: ` ${data.code.toUpperCase()} ` });
-  assert.equal(r.data.role, 'manager'); const mc = r.headers.get('set-cookie').split(';')[0];
-  const s = await one(); await addKnown('Money Man', { phone: '0851234567' });
-  await admin('POST', `/people/${(await person('Money Man')).id}/adjust`, { amount_cents: -1234, note: 'x' });
-  assert.equal((await admin('POST', `/sessions/${s.id}/players`, { person_ids: [(await person('Money Man')).id] }, mc)).status, 201);
-  for (const p of ['/people', '/sessions', '/sessions/' + s.id]) {
-    const x = await admin('GET', p, undefined, mc); assert.equal(x.status, 200, p);
-    assert.ok(!/1234|0851234567|balance|charged|pitch_cost|cost_cents/.test(JSON.stringify(x.data)), p);
-  }
-  for (const [m, p] of [['GET', '/insights'], ['GET', '/payments'], ['GET', '/settings'], ['GET', '/export/people'], ['GET', '/notifications'], ['POST', '/payments'], ['POST', `/sessions/${s.id}/settle`], ['PUT', '/sessions/' + s.id], ['POST', '/staff'], ['POST', `/people/${(await person('Money Man')).id}/link`]]) assert.equal((await admin(m, p, undefined, mc)).status, 403, p);
-  await admin('PATCH', `/people/${(await person('Money Man')).id}`, { position: 'GK', rating: 5, member_flag: true, phone: '1' }, mc);
-  const p = await person('Money Man'); assert.deepEqual([p.position, p.rating, p.member_flag, p.phone], ['GK', 5, 0, '0851234567']);
-  await admin('DELETE', '/staff/' + (await admin('GET', '/staff')).data[0].id);
-  assert.equal((await admin('GET', '/sessions', undefined, mc)).status, 401, 'a removed manager loses access at once');
 });
 test('new player: pays, gets a place and a private link, admin is told once', async () => {
   await addKnown('Asha');
@@ -162,7 +148,7 @@ test('existing players are asked for their position once, new ones on sign-up', 
   assert.equal((await put({ position: 'ANY' })).status, 200); assert.equal((await me(t)).ask_position, false, 'choosing Anywhere counts as an answer');
   await put({ position: 'FWD' }); assert.equal((await person('Pos Ition')).position, 'FWD');
   const s = await one(); assert.equal((await me((await book(s, 'Pos New', { position: 'ANY' })).data.token)).ask_position, false);
-  const j = await visitor('/api/join', { plan_id: 'adult', name: 'Pos Join', email: 'posjoin@example.com' }); assert.equal((await me(j.data.token)).ask_position, true);
+  const j = await visitor('/api/join', { ...DETAILS, plan_id: 'adult', name: 'Pos Join', email: 'posjoin@example.com' }); assert.equal((await me(j.data.token)).ask_position, true);
 });
 test('places: found by name, exact Eircode or map link, and never guessed', async () => {
   const find = async (q) => (await admin('GET', '/places?q=' + encodeURIComponent(q))).data;
@@ -260,12 +246,12 @@ test('refunds: partial, too much, double click, refused, unsure', async () => {
   await book(s, 'Un Sure'); const u = last(); await pay(u); mode = 'down'; const r = await go(u, 500); mode = 'ok'; assert.ok(r.data.warning);
 });
 test('membership runs 12 months, renews on, and gives the discount', async () => {
-  const join_ = () => visitor('/api/join', { plan_id: 'adult', name: 'Mem Ber', email: 'member@example.com' });
+  const join_ = () => visitor('/api/join', { ...DETAILS, plan_id: 'adult', name: 'Mem Ber', email: 'member@example.com' });
   const { data: { token } } = await join_(); assert.equal(last().amount, 60); await pay();
   const m = await person('Mem Ber'); assert.equal(m.member, 1); assert.equal((await me(token)).discount_pct, 20);
   await join_(); await pay(); assert.equal((await person('Mem Ber')).starts_on, m.starts_on, 'the current term is the one shown');
   await book(await one(), '', { }, token); assert.equal(last().amount, 4, 'member price');
-  assert.equal((await admin('POST', '/memberships', { plan_id: 'student', name: 'Wix One', method: 'wix', amount_cents: 4000, starts_on: day(-100) })).status, 201);
+  assert.equal((await admin('POST', '/memberships', { adult: true, plan_id: 'student', name: 'Wix One', method: 'wix', amount_cents: 4000, starts_on: day(-100) })).status, 201);
 });
 test('jersey orders', async () => {
   const o = (x) => visitor('/api/order', { product_id: 'jersey', size: 'M', print_name: 'TIGER', print_number: '10', name: 'Jer Sey', email: 'jersey@example.com', ...x });
@@ -474,7 +460,7 @@ test('costs can be corrected, tracked until paid, and linked to a game', async (
   assert.equal((await admin('PUT', '/expenses/nope', add)).status, 404); assert.equal((await admin('POST', '/expenses', { ...add, session_id: 'nope' })).status, 404); assert.equal((await admin('POST', '/expenses', { ...add, spent_on: day(3) })).status, 400);
 });
 test('memberships, jersey orders and typed-in payments can be added and corrected', async () => {
-  assert.equal((await admin('POST', '/memberships', { plan_id: 'adult', name: 'Mem Mo', method: 'bank', amount_cents: 0, starts_on: day(-10) })).status, 201, 'without a payment');
+  assert.equal((await admin('POST', '/memberships', { adult: true, plan_id: 'adult', name: 'Mem Mo', method: 'bank', amount_cents: 0, starts_on: day(-10) })).status, 201, 'without a payment');
   const mem = async () => (await admin('GET', '/memberships')).data.rows.find((m) => m.name === 'Mem Mo');
   let m = await mem(); assert.equal(m.amount_cents, null);
   assert.equal((await admin('PATCH', '/memberships/' + m.id, { plan_id: 'student', starts_on: day(5), ends_on: day(1), status: 'active' })).status, 400);
@@ -495,4 +481,87 @@ test('memberships, jersey orders and typed-in payments can be added and correcte
   assert.equal((await person('Typo Tim')).balance, 500); assert.equal((await admin('DELETE', '/payments/' + p.id)).status, 200); assert.equal((await person('Typo Tim')).balance, 0);
   assert.equal((await admin('DELETE', '/payments/' + (await find('Jer Jo')).id)).status, 409, 'paid for a jersey');
   assert.equal((await admin('PATCH', '/payments/' + (await find('Ref Two')).id, { amount_cents: 1, method: 'cash', paid_on: day(0), description: 'x' })).status, 409, 'card payments are SumUp’s record');
+});
+test('a Captain/Coach login runs games and events, and nothing else', async () => {
+  const signIn = (password, role) => api('POST', '/api/admin/login', { password, role }, { 'cf-connecting-ip': `10.9.0.${ip++ & 255}` });
+  for (const password of ['short', PASSWORD]) assert.equal((await admin('POST', '/staff', { name: 'X', password })).status, 400, 'too short, or the Super Admin’s own');
+  assert.equal((await admin('POST', '/staff', { name: 'Captain', password: 'Only-For-Captains' })).data.code, null);
+  assert.equal((await admin('POST', '/staff', { name: 'Again', password: 'Only-For-Captains' })).status, 409);
+  assert.equal((await signIn('Only-For-Captains', 'admin')).status, 401, 'not through the Super Admin’s sign-in'); assert.equal((await signIn(PASSWORD, 'captain')).status, 401);
+  assert.equal((await signIn('only-for-captains', 'captain')).status, 401, 'capitals matter in a chosen password');
+  const r = await signIn('Only-For-Captains', 'captain'); assert.equal(r.data.role, 'captain'); const mc = r.headers.get('set-cookie').split(';')[0];
+  const made = (await admin('POST', '/staff', { name: 'Coach' })).data.code; assert.equal((await signIn(` ${made.toUpperCase()} `)).data.role, 'captain');
+
+  const s = await one(); await addKnown('Money Man', { phone: '0851234567', birth_day: 1, birth_month: 2, age: 44, gender: 'man' }); const pid = (await person('Money Man')).id;
+  await admin('POST', `/people/${pid}/adjust`, { amount_cents: -1234, note: 'x' });
+  assert.equal((await admin('POST', `/sessions/${s.id}/players`, { person_ids: [pid] }, mc)).status, 201);
+  for (const p of ['/people', '/sessions', '/sessions/' + s.id, '/polls']) {
+    const x = await admin('GET', p, undefined, mc); assert.equal(x.status, 200, p);
+    assert.ok(!/1234|0851234567|balance|charged|_cost_|"cost_cents|collected|expected|birth|gender|@example/.test(JSON.stringify(x.data).replaceAll('pitch_cost_cents', '')), p);
+  }
+  // games and events, from start to finish
+  const e = { sport: 'other', event: 'other', event_label: 'Quiz night', title: 'Captain’s quiz', starts_at: day(9) + 'T19:00', ends_at: day(9) + 'T22:00', venue: 'Lucan', pricing: 'fixed', price_cents: 0, pitch_cost_cents: 0, capacity: 40, min_players: 1 };
+  assert.equal((await admin('POST', '/sessions', e, mc)).status, 201);
+  const q = (await api('GET', '/api/sessions')).data.find((x) => x.title === e.title); assert.equal(q.event_label, 'Quiz night', 'on the website at once');
+  assert.equal((await admin('POST', `/sessions/${q.id}/confirm`, {}, mc)).status, 200); assert.equal((await admin('POST', `/sessions/${q.id}/move`, { starts_at: day(10) + 'T19:00', ends_at: day(10) + 'T22:00', confirmed: true }, mc)).status, 200);
+  await book(q, 'Quiz Quin');
+  assert.equal((await admin('PUT', '/sessions/' + q.id, { ...e, title: 'Quiz', status: 'open' }, mc)).status, 200); assert.equal((await live(q)).title, 'Quiz');
+  assert.equal((await admin('PUT', '/sessions/' + q.id, { ...e, status: 'cancelled' }, mc)).status, 200); assert.equal(await live(q), undefined, 'and gone at once');
+  assert.ok((await admin('GET', '/notifications')).data.rows.some((n) => /^Captain cancelled Captain’s quiz.*1 person was signed up/.test(n.message)), 'the Super Admin hears about it');
+  const ask = await admin('POST', '/polls', { title: 'Cap poll', kind: 'football', dates: [day(5)] }, mc); assert.equal(ask.status, 201); assert.equal((await admin('DELETE', '/polls/' + ask.data.id, undefined, mc)).status, 200);
+  const no = [['GET', '/insights'], ['GET', '/payments'], ['GET', '/settings'], ['GET', '/staff'], ['GET', '/memberships'], ['GET', '/orders'], ['GET', '/expenses'], ['GET', '/plans'], ['GET', '/log'], ['GET', '/audit'], ['GET', '/export/people'], ['GET', '/export/memberships'], ['GET', '/notifications'], ['GET', `/people/${pid}`],
+    ['POST', '/payments'], ['POST', '/people'], ['POST', '/positions'], ['POST', '/memberships'], ['POST', '/expenses'], ['POST', '/plans'], ['PUT', '/settings'], ['POST', `/sessions/${s.id}/settle`], ['POST', `/sessions/${s.id}/unsettle`], ['POST', '/staff'], ['PATCH', '/staff/x'], ['DELETE', '/staff/x'], ['POST', `/people/${pid}/link`], ['POST', `/people/${pid}/adjust`], ['POST', `/people/${pid}/merge`], ['POST', '/payments/x/refund']];
+  for (const [m, p] of no) assert.equal((await admin(m, p, undefined, mc)).status, 403, `${m} ${p}`);
+  await admin('PATCH', `/people/${pid}`, { position: 'GK', rating: 5, member_flag: true, phone: '1', gender: 'other', show_on_site: true }, mc);
+  const p = await person('Money Man'); assert.deepEqual([p.position, p.rating, p.member_flag, p.phone, p.gender, p.show_on_site], ['GK', 5, 0, '0851234567', 'man', 0]);
+
+  const row = async (n) => (await admin('GET', '/staff')).data.find((x) => x.name === n); assert.ok(!('code_hash' in await row('Captain')));
+  assert.equal((await admin('PATCH', '/staff/' + (await row('Captain')).id, { password: 'A-Brand-New-One' })).status, 200);
+  assert.equal((await admin('GET', '/sessions', undefined, mc)).status, 401, 'a new password signs out the old one'); assert.equal((await signIn('Only-For-Captains')).status, 401);
+  const again = (await signIn('A-Brand-New-One', 'captain')).headers.get('set-cookie').split(';')[0]; assert.equal((await admin('GET', '/sessions', undefined, again)).status, 200);
+  for (const n of ['Captain', 'Coach']) await admin('DELETE', '/staff/' + (await row(n)).id);
+  assert.equal((await admin('GET', '/sessions', undefined, again)).status, 401, 'a removed login loses access at once');
+});
+test('members give their details, are 18 or over, and appear on the website when they agree', async () => {
+  const join_ = (o, token) => visitor('/api/join', { plan_id: 'adult', ...DETAILS, name: 'Ana Silva', email: 'ana@example.com', ...o }, token);
+  const wall = async (n) => (await api('GET', '/api/members')).data.find((m) => m.name === n);
+  for (const o of [{ age: 17 }, { age: undefined }, { adult: false }, { birth_day: 31, birth_month: 2 }, { gender: 'x' }, { size: '' }, { interests: [] }, { interests: ['chess'] }, { avatar: 'data:text/html;base64,PGI+' }, { avatar: JPEG + 'A'.repeat(57000) }]) assert.equal((await join_(o)).status, 400, JSON.stringify(o).slice(0, 60));
+  assert.equal(await person('Ana Silva'), undefined, 'nobody is saved when something is wrong');
+  const { data: { token } } = await join_({ avatar: JPEG, show_on_site: true });
+  assert.equal((await me(token)).gender, null, 'kept only once paid'); assert.equal(await wall('Ana'), undefined); await pay();
+  let m = await me(token); assert.deepEqual([m.age, m.birth_day, m.birth_month, m.gender, m.size, m.interests, m.show_on_site], [30, 5, 3, 'woman', 'M', ['football', 'hiking'], true]);
+  const w = await wall('Ana'); assert.deepEqual(Object.keys(w).sort(), ['avatar', 'interests', 'name', 'since'], 'no birthday, gender, email or surname');
+  const pic = await fetch(BASE + '/api/avatar/' + w.avatar); assert.deepEqual([pic.status, pic.headers.get('content-type')], [200, 'image/jpeg']); assert.equal((await api('GET', '/api/avatar/nope')).status, 404);
+  // the website changes the database, and the other way round
+  const put = (d) => api('PUT', '/api/me', d, { authorization: 'Bearer ' + token });
+  assert.equal((await put({ age: 12, birth_day: 1, birth_month: 1 })).status, 400); assert.equal((await put({ size: 'XL', interests: ['cricket'] })).status, 200);
+  let p = await person('Ana Silva'); assert.deepEqual([p.size, p.interests, p.position], ['XL', 'cricket', 'ANY']);
+  assert.equal((await admin('PATCH', '/people/' + p.id, { show_on_site: false })).status, 200); assert.equal(await wall('Ana'), undefined); assert.equal((await me(token)).show_on_site, false);
+  assert.equal((await admin('PATCH', '/people/' + p.id, { show_on_site: true, interests: ['badminton'], avatar: null })).status, 200); assert.deepEqual([(await wall('Ana')).interests, (await wall('Ana')).avatar], [['badminton'], null]);
+  assert.equal((await fetch(BASE + '/api/avatar/' + w.avatar)).status, 404, 'a removed picture is gone');
+  // someone else typing her email can't change her details
+  await join_({ gender: 'man', size: 'S', avatar: JPEG }); await pay(); m = await me(token); assert.deepEqual([m.gender, m.size, m.interests], ['woman', 'XL', ['badminton']]);
+  // added by the Super Admin: on the site at once
+  const add = (o) => admin('POST', '/memberships', { plan_id: 'adult', name: 'Bao Tran', method: 'cash', amount_cents: 0, starts_on: day(-1), birth_day: 9, birth_month: 9, age: 40, gender: 'man', size: 'L', interests: ['badminton'], avatar: JPEG, show_on_site: true, ...o });
+  assert.equal((await add({ adult: false })).status, 400); assert.equal((await add({ adult: true, age: 17 })).status, 400); assert.equal(await person('Bao Tran'), undefined);
+  assert.equal((await add({ adult: true })).status, 201); assert.ok((await wall('Bao')).avatar);
+  const row = (await admin('GET', '/memberships')).data.rows.find((x) => x.name === 'Bao Tran'); assert.deepEqual([row.age, row.size, row.interests], [40, 'L', ['badminton']]); assert.ok(!('birth_year' in row));
+  await admin('PATCH', '/memberships/' + row.id, { plan_id: 'adult', starts_on: day(-1), ends_on: day(300), status: 'cancelled' }); assert.equal(await wall('Bao'), undefined, 'gone when the membership ends');
+  // merging keeps what was known
+  await addKnown('Bao T', { }); assert.equal((await admin('POST', `/people/${(await person('Bao Tran')).id}/merge`, { into: (await person('Bao T')).id })).status, 200); p = await person('Bao T'); assert.deepEqual([p.size, p.gender, p.birth_day], ['L', 'man', 9]); assert.ok(p.avatar);
+});
+test('a shared link shows the game in the chat, opens it, and the payment is recorded', async () => {
+  const s = await one({ title: 'Share <b> "Me"', price_cents: 700, starts_at: day(6) + 'T15:00', ends_at: day(6) + 'T17:00' }); const title = 'Share <b> "Me"';
+  const page = await api('GET', '/g/' + s.id.slice(0, 8)); assert.equal(page.status, 200); assert.ok(page.data.includes(`url=/pages/play.html&#35;book=${s.id}`) || page.data.includes(`url=/pages/play.html#book=${s.id}`));
+  assert.ok(!page.data.includes('<b>')); assert.ok(/og:title" content="Share .*15:00"/.test(page.data)); assert.ok(page.data.includes('€7')); assert.ok(/og:image" content="http.*football\.jpg"/.test(page.data));
+  for (const bad of ['zzz', '00000000', "1' OR '1"]) { const x = await api('GET', '/g/' + encodeURIComponent(bad)); assert.equal(x.status, 200); assert.ok(x.data.includes('url=/pages/play.html"'), 'an old or wrong link still opens the Play page'); }
+  assert.equal((await fetch(BASE + '/assets/images/share/football.jpg')).status, 200);
+  await book(s, 'Shared Sam'); await pay();
+  const got = (await admin('GET', '/payments?search=' + encodeURIComponent('Shared Sam'))).data.rows[0]; assert.deepEqual([got.amount_cents, got.status], [700, 'paid']); assert.ok(got.description.includes(title));
+  assert.equal((await live(s)).players.length, 1); assert.equal((await admin('GET', '/sessions/' + s.id)).data.roster[0].name, 'Shared Sam');
+});
+test('an event far ahead shows even with months of weekly games before it', async () => {
+  await admin('POST', '/sessions', { sport: 'football', title: 'Weekly', starts_at: day(1) + 'T12:00', ends_at: day(1) + 'T13:00', venue: 'V', pricing: 'fixed', price_cents: 0, pitch_cost_cents: 0, capacity: 9, weeks: 26 });
+  const far = await one({ sport: 'other', event: 'hike', starts_at: day(250) + 'T10:00', ends_at: day(250) + 'T15:00' }); assert.ok(await live(far));
+  assert.equal((await api('GET', '/api/sessions')).data.filter((x) => !x.event).length, 24);
 });

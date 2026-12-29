@@ -32,7 +32,10 @@
     plansBox.append(...plans.map((p) => el('label', { cls: 'club-plan' },
         el('input', { type: 'radio', name: 'plan', value: p.id, required: true, checked: p.id === wanted }),
         el('span', { cls: 'club-plan__name' }, p.name), el('span', { cls: 'club-plan__price' }, euro(p.price_cents)), el('span', { cls: 'club-plan__text' }, p.description))));
-    window.Club.whoFields(await window.Club.me(), document.getElementById('who'));
+    const player = await window.Club.me();
+    window.Club.whoFields(player, document.getElementById('who'));
+    const profile = window.Club.profile(player || {}, { required: true, adult: true, show: player?.show_on_site || false });
+    document.getElementById('profile').append(profile.node);
     form.hidden = false;
     form.addEventListener('change', label);
     label();
@@ -41,7 +44,7 @@
         submit.disabled = true;
         error.textContent = '';
         try {
-            location.href = (await api('POST', '/join', { plan_id: new FormData(form).get('plan'), ...window.Club.details(form) })).url;
+            location.href = (await api('POST', '/join', { plan_id: new FormData(form).get('plan'), ...window.Club.details(form), ...profile.read() })).url;
         } catch (err) {
             error.textContent = err.message;
             submit.disabled = false;

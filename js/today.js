@@ -27,8 +27,25 @@ window.Today = (() => {
     const next = (weekday, from = day) => { const d = new Date(`${from}T12:00Z`); d.setUTCDate(d.getUTCDate() + ((weekday - d.getUTCDay() + 7) % 7)); return d.toISOString().slice(0, 10); };
 
     /** Games open for booking. null means there is no booking service here (for example on GitHub Pages). */
-    let asking;
-    const games = () => (asking ||= fetch('/api/sessions').then((r) => (r.ok ? r.json() : null)).then((list) => (Array.isArray(list) ? list.filter((g) => at(g.ends_at) > now()) : null)).catch(() => null));
+    let asking, known;
+    const current = (list) => (Array.isArray(list) ? list.filter((g) => at(g.ends_at) > now()) : null);
+    const ask = () => fetch('/api/sessions').then((r) => (r.ok ? r.json() : null)).then(current).catch(() => null);
+    const games = () => (asking ||= ask().then((list) => { known = JSON.stringify(list); return list; }));
 
-    return { day, real, number, now, at, say, daysTo, inWords, next, games, pick: (list, salt = 0) => list[(((number + salt) % list.length) + list.length) % list.length] };
+    /* What is changed in Club Admin shows on pages that are already open, within a minute or when the visitor comes back to them. */
+    const watching = [];
+    async function refresh(always = false) {
+        await games();
+        const list = await ask();
+        if (!list || (!always && JSON.stringify(list) === known)) return; // nothing new, or no connection for a moment
+        known = JSON.stringify(list);
+        asking = Promise.resolve(list);
+        for (const fn of watching) try { fn(list); } catch (err) { console.error('BASCI: refresh failed', err); }
+    }
+    /** Run `fn` with the games now, and again whenever they change. */
+    const live = (fn) => { watching.push(fn); return games().then(fn).catch((err) => console.error('BASCI: games failed', err)); };
+    setInterval(() => { if (watching.length && !document.hidden) refresh(); }, 60000);
+    document.addEventListener('visibilitychange', () => { if (watching.length && !document.hidden) refresh(); });
+
+    return { day, real, number, now, at, say, daysTo, inWords, next, games, live, refresh, pick: (list, salt = 0) => list[(((number + salt) % list.length) + list.length) % list.length] };
 })();

@@ -70,6 +70,16 @@
             <div class="boards__run"><ul><li>Driven by passion</li><li>United by sports</li><li>Saturday, Clonsilla</li><li>Wednesday, Tallaght</li><li>Everyone plays</li></ul></div>
         </div>
 
+        <section class="world world--dark show-world" data-highlights="" id="highlights" aria-labelledby="showTitle" hidden>
+            <div class="container">
+                <div class="section-header" data-animate>
+                    <h2 id="showTitle">Coming up at BASCI</h2>
+                    <p class="section-header__subtitle">Save the date. Everyone is welcome, members or not.</p>
+                </div>
+                <div class="show"></div>
+            </div>
+        </section>
+
         <section class="world world--dark spot" id="football">
             <div class="container">
                 <div class="section-header" data-animate>
@@ -87,7 +97,6 @@
                         <div class="btn-row"><a class="btn btn--primary btn--lg" id="spotJoin" href="pages/play.html">See this week’s games</a><a class="btn btn--outline btn--lg" href="https://chat.whatsapp.com/BxOEwjvvwfD2DPd3N13Vkd" target="_blank" rel="noopener">WhatsApp group</a></div>
                     </div>
                 </div>
-                <div id="openEvents"></div>
                 <p class="ask-strip" id="askFree" hidden></p>
                 <ol class="steps" data-animate>
                     <li><div><h3>Register and pay</h3><p>Pick your game. First time? Your name and email, once. No membership needed.</p></div></li>
@@ -185,6 +194,17 @@
                         <div class="btn-row"><button class="btn" type="button" id="kickNext">Try another</button><button class="btn btn--outline" type="button" id="kickAgain">Watch it again</button></div>
                     </div>
                 </div>
+            </div>
+        </section>
+
+        <section class="world members-world" data-members="16" id="members" aria-labelledby="membersTitle" hidden>
+            <div class="container">
+                <div class="section-header" data-animate>
+                    <h2 id="membersTitle">Who you’ll meet</h2>
+                    <p class="section-header__subtitle">Some of our members, newest first.</p>
+                </div>
+                <ul class="members"></ul>
+                <p class="members__more" data-more hidden><a class="btn btn--outline" href="pages/team.html#members">See all the members</a></p>
             </div>
         </section>
 
@@ -304,7 +324,9 @@
     <script src="js/main.js" defer onerror="document.documentElement.classList.remove('js')"></script>
     <script src="js/motion.js" defer></script>
     <script src="js/events-data.js" defer></script>
+    <script src="js/highlights.js" defer></script>
     <script src="js/calendar.js" defer></script>
+    <script src="js/members.js" defer></script>
     <script src="js/home.js" defer></script>
     <script src="js/club/prices.js" defer></script>
 </body>

@@ -118,7 +118,11 @@ npm test                                     # end-to-end tests
 - Club Admin → Games holds the weekly games, events (tournaments, socials and so on) and the game log. Money holds payments, costs, memberships, jerseys and reports. Settings holds prices, plans and rules.
 - `admin.html` (posters and formations) uses the same sign-in as Club Admin.
 - To publish: `npx wrangler d1 migrations apply DB --remote` when there is a new file in `backend/migrations/`, then `npx wrangler deploy`. `npm run password` sends the admin password in `.dev.vars` to the live site.
-- The admin password is in `backend/.dev.vars`. Never commit that file. Managers get their own code from Settings in Club Admin.
+- The admin password is in `backend/.dev.vars`. Never commit that file.
+- Club Admin has two kinds of login. The Super Admin can do everything. A Captain/Coach runs games and events only, and never sees money, contacts or member details. Add them, or change their passwords, in Settings → Who can sign in.
+- Events added in Club Admin are highlighted on the homepage and the Events page until they end (`js/highlights.js`). Members who agreed appear on the homepage and the Team page (`js/members.js`). Open pages pick up changes within a minute.
+- `/g/<first 8 characters of a game's id>` is the short link for WhatsApp. It shows the game's name, time and price in the chat and opens it ready to pay (`backend/src/share.js`; preview pictures in `assets/images/share/`).
+- Avatars are drawn in the browser (`js/club/profile.js`); the photo is never uploaded.
 - Without SumUp keys, payments use a practice checkout that only works on localhost.
 - To connect SumUp, put the secret key after `SUMUP_API_KEY=` in `backend/.dev.vars`, run `node scripts/sumup.mjs` in `backend/` (it finds the merchant code) and restart. Payments are then real, also on localhost. Empty `SUMUP_MERCHANT_CODE=` to go back to practice.
 - Place search uses [Photon](https://photon.komoot.io) with OpenStreetMap data: free, no key, fair use only. If it is down, an Eircode or a Google Maps link still works.
