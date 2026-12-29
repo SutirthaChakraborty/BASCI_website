@@ -1,3 +1,4 @@
+import { checkSiteSetting, isSiteSetting } from './website.js';
 import { HttpError, NUMBER_SETTINGS, addDays, addYear, all, audit, bad, date, dateTime, dmy, email, euro, id, int, irishNow, json, notify, now, oneOf, optional, price, settings, text, today } from './util.js';
 import { BALANCE, IS_MEMBER, RESERVED, charge, claimPlace, findOrCreatePerson, gameNote, insertPayment, ledgerRow, live, manualPayment, nextTerm, shares, syncAll, watchNumbers } from './payments.js';
 import { codeHash, isAdminPassword, newCode, playerToken } from './auth.js';
@@ -76,7 +77,9 @@ export async function getSession(ctx) {
     FROM bookings b JOIN people pe ON pe.id = b.person_id JOIN sessions s ON s.id = b.session_id LEFT JOIN payments p ON p.id = b.payment_id WHERE b.session_id = ?1 AND (b.status = 'confirmed' OR (b.status = 'pending' AND b.hold_until > ?2)) ORDER BY b.status, b.created_at`).bind(s.id, now()));
   const t = teamsFor(s, roster.filter((r) => r.status === 'confirmed').map(({ id: pid, name, position, rating }) => ({ id: pid, name, position, rating })));
   if (isCaptain(ctx)) for (const r of roster) for (const k of ['balance', 'charged_cents', 'phone', 'price_cents', 'free', 'payment_id', 'paid_cents', 'refunded_cents', 'method', 'refundable_cents', 'owing_cents']) delete r[k];
-  return json({ ...forUser(ctx, s), roster, teams: t.teams, teams_auto: t.auto });
+  // What was spent on this game. A Captain/Coach sees what they can add to: the list, not the club's other money.
+  const costs = await all(db.prepare('SELECT id, spent_on, category, description, amount_cents, paid_by, paid_to, to_pay, note, added_by FROM expenses WHERE session_id = ? ORDER BY spent_on, created_at').bind(s.id));
+  return json({ ...forUser(ctx, s), roster, costs, teams: t.teams, teams_auto: t.auto });
 }
 
 export async function updateSession(ctx) {
@@ -451,10 +454,11 @@ export async function updateSettings(ctx) {
   for (const [k, v] of Object.entries(ctx.data)) {
     if (!(k in old)) throw bad('That setting does not exist.');
     let value = v;
-    if (k === 'fee_pct') { if (typeof v !== 'number' || !(v >= 0 && v <= 20)) throw bad('The SumUp fee must be between 0 and 20%.'); }
+    if (isSiteSetting(k)) value = checkSiteSetting(k, v);
+    else if (k === 'fee_pct') { if (typeof v !== 'number' || !(v >= 0 && v <= 20)) throw bad('The SumUp fee must be between 0 and 20%.'); }
     else if (NUMBER_SETTINGS.includes(k)) int(v, 'That number', 0, LIMITS[k]);
     else { value = text(v, 'Link', 300); if (!/^https:\/\/[^\s"'<>]+$/.test(value)) throw bad('Links must start with https://'); }
-    if (value !== old[k]) { changed.push(`${k.replace(/_(cents|pct)$/, '').replace(/_/g, ' ')}: ${old[k]} to ${value}`); work.push(db.prepare('UPDATE settings SET value = ? WHERE key = ?').bind(String(value), k)); }
+    if (value !== old[k]) { changed.push(`${k.replace(/_(cents|pct)$/, '').replace(/_/g, ' ')}: ${old[k] === '' ? 'nothing' : old[k]} to ${value === '' ? 'nothing' : value}`); work.push(db.prepare('UPDATE settings SET value = ? WHERE key = ?').bind(String(value), k)); }
   }
   if (work.length) await db.batch([...work, audit(ctx, 'Settings changed', changed.join(', '))]);
   return json({ ok: true });
@@ -534,7 +538,7 @@ export async function exportCsv({ env, url, id: what }) {
     rows = await exportGames({ env, url });
   } else if (what === 'costs') {
     rows = (await all(env.DB.prepare('SELECT * FROM expenses ORDER BY spent_on DESC, created_at DESC')))
-      .map((e) => ({ Date: e.spent_on, Category: e.category, Description: e.description, 'Paid to': e.paid_to, 'Paid by': e.paid_by, Method: e.method, 'Amount (EUR)': e.amount_cents / 100, Status: e.to_pay ? 'still to pay' : 'paid' }));
+      .map((e) => ({ Date: e.spent_on, Category: e.category, Description: e.description, 'Paid to': e.paid_to, 'Paid by': e.paid_by, Method: e.method, 'Amount (EUR)': e.amount_cents / 100, Status: e.to_pay ? 'still to pay' : 'paid', 'Receipt or invoice': e.receipt_ref, Note: e.note, 'Added by': e.added_by }));
   } else if (what === 'memberships') {
     rows = (await all(env.DB.prepare(`SELECT trim(pe.name) name, pe.email, pe.phone, pe.birth_day, pe.birth_month, pe.birth_year, pe.gender, pe.size, pe.interests, pl.name plan, m.starts_on, m.ends_on, m.status, p.amount_cents, p.method FROM memberships m JOIN people pe ON pe.id = m.person_id JOIN plans pl ON pl.id = m.plan_id LEFT JOIN payments p ON p.id = m.payment_id WHERE m.status != 'pending' AND m.starts_on IS NOT NULL ORDER BY m.ends_on DESC`)))
       .map((m) => ({ Name: m.name, Email: m.email, Phone: m.phone, Birthday: birthday(m), Age: ageOf(m), Gender: m.gender, Size: m.size, Sports: m.interests, Plan: m.plan, From: m.starts_on, Until: m.ends_on, Status: m.status, 'Paid (EUR)': m.amount_cents === null ? '' : m.amount_cents / 100, Method: m.method }));

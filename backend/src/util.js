@@ -62,10 +62,10 @@ export function oneOf(v, list, label) {
   if (!list.includes(v)) throw bad(`${label} is not valid.`);
   return v;
 }
-export async function body(request) {
+export async function body(request, most = 60000) {
   if (!(request.headers.get('content-type') || '').startsWith('application/json')) throw new HttpError(415, 'Send JSON.');
   const raw = await request.text();
-  if (raw.length > 60000) throw new HttpError(413, 'Request is too large.');
+  if (raw.length > most) throw new HttpError(413, 'Request is too large.');
   try {
     const data = JSON.parse(raw);
     if (data && typeof data === 'object' && !Array.isArray(data)) return data;

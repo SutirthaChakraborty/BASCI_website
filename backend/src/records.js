@@ -1,5 +1,5 @@
 // The club's records: the game log, each player's history, memberships, jersey orders, costs and payments typed in by hand.
-import { HttpError, addYear, all, audit, bad, date, dateTime, dmy, email, euro, id, int, irishNow, json, now, oneOf, optional, text, today } from './util.js';
+import { HttpError, addYear, all, audit, bad, date, dateTime, dmy, email, euro, id, int, irishNow, json, notify, now, oneOf, optional, text, today } from './util.js';
 import { findOrCreatePerson, gameNote, insertPayment, nextTerm } from './payments.js';
 import { MANUAL, findPerson, findSession, pastDate } from './admin.js';
 import { AVATAR, profileOf, profileWork, readProfile } from './profile.js';
@@ -157,16 +157,24 @@ async function expenseFields(db, d) {
   return {
     spent_on: pastDate(d.spent_on, 'Date'), category: text(d.category, 'Category', 40), description: text(d.description, 'Description', 160), amount_cents: int(d.amount_cents, 'Amount in cents', 1, 10000000), session_id: d.session_id || null,
     paid_to: optional(d.paid_to, 'Paid to', 80), paid_by: optional(d.paid_by, 'Paid by', 80), method: d.method ? oneOf(d.method, ['card', 'cash', 'bank'], 'Method') : null, to_pay: d.to_pay === true ? 1 : 0,
+    note: optional(d.note, 'Note', 400), receipt_ref: optional(d.receipt_ref, 'Receipt or invoice number', 60),
   };
 }
 export async function addExpense(ctx) {
   const db = ctx.env.DB;
-  const e = await expenseFields(db, ctx.data);
+  const e = { ...await expenseFields(db, ctx.data), added_by: ctx.who || 'Super Admin' };
+  const captain = ctx.user.role === 'captain';
+  if (captain) {
+    // A Captain/Coach can only say what they spent on one of their games. The Super Admin sees it and pays them back.
+    if (!e.session_id) throw bad('Choose the game or event this was for.');
+    Object.assign(e, { to_pay: 1, paid_by: e.paid_by || ctx.who });
+  }
   const keys = Object.keys(e);
   await db.batch([
     db.prepare(`INSERT INTO expenses (id, created_at, ${keys.join(', ')}) VALUES (?, ?, ${keys.map(() => '?').join(', ')})`).bind(id(), now(), ...Object.values(e)),
     audit(ctx, 'Expense added', `${e.category}, ${e.description}, ${euro(e.amount_cents)}`),
-  ]);
+    captain ? notify(db, 'cost', `${ctx.who} added a cost to pay back: ${e.description}, ${euro(e.amount_cents)}.`) : null,
+  ].filter(Boolean));
   return json({ ok: true }, 201);
 }
 const findExpense = async (db, expenseId) => {

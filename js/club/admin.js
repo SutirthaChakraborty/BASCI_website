@@ -447,6 +447,7 @@
                 money && s.settled_at && button('Undo charge', () => confirmForm('Undo this charge?', 'Everyone’s balance goes back to what it was before this game, so you can fix the player list or cost and charge again.', 'Undo charge', async () => { await admin('POST', `/sessions/${id}/unsettle`); done('Charge undone.'); })),
                 editable && button(s.event ? 'Cancel event' : 'Cancel game', () => confirmForm(s.event ? 'Cancel this event?' : 'Cancel this game?', `It disappears from the website and nobody is charged. Money already paid stays on each person’s balance${money ? ', and on the next screen you can refund everyone or just some' : '. The Super Admin gets an alert and can refund it'}. Players are not told automatically.`, s.event ? 'Cancel event' : 'Cancel game', async () => { await update({ status: 'cancelled' }); done(money ? 'Cancelled. You can refund people below.' : 'Cancelled.'); }), 'danger'))),
             money && s.status === 'cancelled' ? refundCard(s) : null,
+            s.source === 'web' && s.status !== 'cancelled' ? gameCosts(s) : null,
             confirmed.length >= 2 && s.sport === 'football' && s.source === 'web' && s.status !== 'cancelled' ? teamEditor(s, confirmed) : null,
             card(s.event ? 'People' : 'Players', null, table([s.event ? 'Person' : 'Player', 'Position', ...(money ? ['#Balance', s.settled_at ? '#Charged' : '#Expected'] : []), 'Attendance', ''], s.roster.map((r) => [
                 [money ? button(r.name, () => openPerson(r.person_id), 'textlink') : r.name, r.is_new ? pill('New', 'warn') : null, r.free ? pill('Free place') : null], position(r), ...(money ? [balance(r.balance), s.settled_at ? (r.charged_cents ? euro(r.charged_cents) : '–') : euro(r.price_cents)] : []),
@@ -810,30 +811,62 @@
     }
     const itemFields = (p = {}) => [{ name: 'name', label: 'Name', value: p.name, full: true }, { name: 'description', label: 'Description', value: p.description, full: true }, { name: 'price_cents', label: 'Price (€)', type: 'money', min: 1, value: p.price_cents }, { name: 'active', label: 'On sale', options: YESNO, value: p.active === 0 ? 'no' : 'yes' }];
 
-    /* ---------- Expenses ---------- */
-    const CATEGORIES = ['Pitch hire', 'Court hire', 'Equipment', 'Kit and T-shirts', 'Insurance', 'Events', 'Trophies', 'Travel', 'Other'];
+    /* ---------- Costs ---------- */
+    const CATEGORIES = ['Pitch hire', 'Court hire', 'Equipment', 'Kit and T-shirts', 'Referee', 'Food and drink', 'Insurance', 'Events', 'Trophies', 'Travel', 'Website and fees', 'Other'];
+    const PAY = [['', 'Not noted'], ['card', 'Card'], ['cash', 'Cash'], ['bank', 'Bank transfer']];
+    const autoCost = (e) => e.id.startsWith('pitch-');
+    /**
+     * Add or change a cost. `fixed` is the game or event it belongs to when it is added from that game's page.
+     * `from` is a cost to copy. A Captain/Coach can only add what they spent on a game: the Super Admin pays them back.
+     */
+    function costForm(e, { types = [], payees = [], names = [], games = [], fixed = null, from = null } = {}) {
+        const v = e || from, captain = !isAdmin();
+        return openForm(e ? 'Change this cost' : fixed ? `Add a cost for ${fixed.title}` : 'Add a cost', [
+            { name: 'description', label: 'What was it?', full: true, value: v?.description, placeholder: 'Two match balls' }, { name: 'amount_cents', label: 'Amount (€)', type: 'money', min: 0.01, value: v?.amount_cents }, { name: 'spent_on', label: 'Date', type: 'date', value: e?.spent_on || todayIso(), max: todayIso() },
+            { name: 'category', label: 'Type', value: v?.category || 'Equipment', suggest: [...new Set([...CATEGORIES, ...types])], hint: 'Pick one or write your own.' },
+            ...(captain ? [] : [{ name: 'to_pay', label: 'Is it paid?', options: [['no', 'Yes, paid'], ['yes', 'No, still to pay']], value: e?.to_pay ? 'yes' : 'no' }]),
+            { name: 'paid_by', label: captain ? 'Who paid' : 'Who paid for the club', required: false, value: v ? v.paid_by : captain ? user.name : null, suggest: names, hint: captain ? 'The Super Admin sees this and pays that person back.' : 'If someone paid from their own pocket, write their name and choose “still to pay” until the club pays them back.', full: true, more: !captain },
+            { name: 'paid_to', label: 'Paid to', required: false, value: v?.paid_to, suggest: payees, placeholder: 'Venue, shop or person', more: true }, { name: 'method', label: 'How', options: PAY, required: false, value: v?.method || '', more: true },
+            { name: 'receipt_ref', label: 'Receipt or invoice number', required: false, value: e?.receipt_ref, more: true },
+            ...(fixed || (e && autoCost(e)) ? [] : [{ name: 'session_id', label: 'For a game or event', options: [['', 'Not for one game'], ...games.map((g) => [g.id, `${longDay(g.starts_at.slice(0, 10))}, ${g.title}`])], required: false, value: v?.session_id || '', more: true }]),
+            { name: 'note', label: 'Note', type: 'area', rows: 3, required: false, value: v?.note, placeholder: 'Anything worth remembering', full: true, more: true }],
+        async (x) => { await admin(e ? 'PUT' : 'POST', '/expenses' + (e ? '/' + e.id : ''), { ...x, to_pay: captain || x.to_pay === 'yes', ...(fixed ? { session_id: fixed.id } : {}) }); done(e ? 'Cost changed.' : captain ? 'Cost added. The Super Admin can see it.' : 'Cost added.'); }, 'Save',
+        e && autoCost(e) ? 'This was added when the game was charged. Changing it here doesn’t change what players were charged.' : captain ? 'Bought something for this game, such as bibs, balls or a referee? Add it here.' : e || fixed ? null : 'Pitch hire is added for you when a game is charged. Add everything else here: equipment, referees, food, trophies, fees.');
+    }
+    let costFilter = { year: '', type: '' };
     async function expenses() {
         const [list, people, games] = await Promise.all([admin('GET', '/expenses'), admin('GET', '/people').then((d) => d.rows), admin('GET', '/sessions')]);
-        const seen = (k) => [...new Set(list.map((e) => e[k]).filter(Boolean))];
-        const past = games.filter((g) => g.starts_at.slice(0, 10) <= shift(todayIso(), 60)).slice(0, 80);
-        const PAY = [['', 'Not noted'], ['card', 'Card'], ['cash', 'Cash'], ['bank', 'Bank transfer']];
-        const auto = (e) => e.id.startsWith('pitch-');
-        const form = (e = null) => openForm(e ? 'Change this cost' : 'Add a cost', [
-            { name: 'description', label: 'What was it?', full: true, value: e?.description, placeholder: 'Two match balls' }, { name: 'amount_cents', label: 'Amount (€)', type: 'money', min: 0.01, value: e?.amount_cents }, { name: 'spent_on', label: 'Date', type: 'date', value: e?.spent_on || todayIso(), max: todayIso() },
-            { name: 'category', label: 'Type', options: [...new Set([...CATEGORIES, ...seen('category')])].map((c) => [c, c]), value: e?.category || 'Equipment' }, { name: 'to_pay', label: 'Is it paid?', options: [['no', 'Yes, paid'], ['yes', 'No, still to pay']], value: e?.to_pay ? 'yes' : 'no' },
-            { name: 'paid_to', label: 'Paid to', required: false, value: e?.paid_to, suggest: seen('paid_to'), placeholder: 'Venue, shop or person', more: true }, { name: 'method', label: 'How', options: PAY, required: false, value: e?.method || '', more: true },
-            { name: 'paid_by', label: 'Who paid for the club', required: false, value: e?.paid_by, suggest: people.map((p) => p.name), hint: 'If someone paid from their own pocket, write their name and choose “still to pay” until the club pays them back.', full: true, more: true },
-            ...(e && auto(e) ? [] : [{ name: 'session_id', label: 'For a game', options: [['', 'No game'], ...past.map((g) => [g.id, `${longDay(g.starts_at.slice(0, 10))}, ${g.title}`])], required: false, value: e?.session_id || '', full: true, more: true }])],
-        async (v) => { await admin(e ? 'PUT' : 'POST', '/expenses' + (e ? '/' + e.id : ''), { ...v, to_pay: v.to_pay === 'yes' }); done(e ? 'Cost changed.' : 'Cost added.'); }, 'Save', e && auto(e) ? 'This was added when the game was charged. Changing it here doesn’t change what players were charged.' : e ? null : 'Pitch hire is added for you when a game is charged.');
+        const seen = (k) => [...new Set(list.map((e) => e[k]).filter(Boolean))].sort();
+        const lists = { types: seen('category'), payees: seen('paid_to'), names: people.map((p) => p.name), games: games.filter((g) => g.starts_at.slice(0, 10) <= shift(todayIso(), 60)).slice(0, 80) };
+        const form = (e = null, from = null) => costForm(e, { ...lists, from });
         const paidNow = (e) => act(async () => { await admin('PUT', '/expenses/' + e.id, { ...e, to_pay: false }); done('Marked as paid.'); });
         const year = todayIso().slice(0, 4), due = list.filter((e) => e.to_pay), total = (l) => l.reduce((n, e) => n + e.amount_cents, 0);
+        const years = [...new Set(list.map((e) => e.spent_on.slice(0, 4)))].sort().reverse();
+        if (costFilter.year && !years.includes(costFilter.year)) costFilter.year = '';
+        if (costFilter.type && !lists.types.includes(costFilter.type)) costFilter.type = '';
+        const rows = list.filter((e) => (!costFilter.year || e.spent_on.startsWith(costFilter.year)) && (!costFilter.type || e.category === costFilter.type));
+        const byType = Object.entries(rows.reduce((m, e) => ({ ...m, [e.category]: (m[e.category] || 0) + e.amount_cents }), {})).sort((x, y) => y[1] - x[1]);
+        const pick = (key, label, options) => el('label', {}, label, select({ onchange: (ev) => { costFilter = { ...costFilter, [key]: ev.target.value }; render(); } }, options, costFilter[key]));
+        const filtered = costFilter.year || costFilter.type;
         return [
             el('div', { cls: 'bar' }, el('h1', {}, 'Costs'), el('a', { cls: 'button', href: '/api/admin/export/costs', download: true }, 'Export'), button('Add a cost', () => form(), 'primary')),
             el('div', { cls: 'tiles' }, tile(`Spent in ${year}`, euro(total(list.filter((e) => e.spent_on.startsWith(year))))), tile('Of that, pitch and court hire', euro(total(list.filter((e) => e.spent_on.startsWith(year) && /hire/.test(e.category))))), tile('Still to pay', euro(total(due)), due.length ? count(due.length, 'cost') : 'Nothing waiting')),
-            due.length ? card('Still to pay', 'Venues, or people who paid for the club.', table(['Date', 'What', 'Pay', '#Amount', ''], due.map((e) => [longDay(e.spent_on), e.description, e.paid_by || e.paid_to || '–', euro(e.amount_cents), button('Mark as paid', paidNow(e), 'small')]))) : null,
-            card('Everything the club has spent', null, table(['Date', 'What', 'Type', 'Paid to', '#Amount', '', ''], list.map((e) => [el('span', { cls: 'nowrap' }, longDay(e.spent_on)), [e.description, e.session_id && !auto(e) ? el('small', {}, `For ${e.session_title}, ${day(e.session_starts)}`) : null], e.category, [e.paid_to || '–', e.paid_by ? el('small', {}, `by ${e.paid_by}`) : null], euro(e.amount_cents), e.to_pay ? pill('To pay', 'warn') : pill('Paid', 'good'),
-                el('span', { cls: 'bar' }, button('Change', () => form(e), 'small'), auto(e) ? button('See game', () => openSession(e.session_id), 'small') : button('Delete', () => confirmForm('Delete this cost?', `${e.description}, ${euro(e.amount_cents)}. This can’t be undone.`, 'Delete', async () => { await admin('DELETE', '/expenses/' + e.id); done('Cost deleted.'); }), 'small danger'))]), 'No costs yet.')),
+            due.length ? card('Still to pay', 'Venues, or people who paid for the club.', table(['Date', 'What', 'Pay', '#Amount', ''], due.map((e) => [longDay(e.spent_on), [e.description, e.added_by && e.added_by !== 'Super Admin' ? el('small', {}, `Added by ${e.added_by}`) : null], e.paid_by || e.paid_to || '–', euro(e.amount_cents), button('Mark as paid', paidNow(e), 'small')]))) : null,
+            card('Everything the club has spent', filtered ? `${count(rows.length, 'cost')}, ${euro(total(rows))} in all` : null,
+                list.length ? el('div', { cls: 'bar filters' }, pick('year', 'Year', [['', 'Every year'], ...years.map((y) => [y, y])]), pick('type', 'Type', [['', 'Every type'], ...lists.types.map((t) => [t, t])])) : null,
+                table(['Date', 'What', 'Type', 'Paid to', '#Amount', '', ''], rows.map((e) => [el('span', { cls: 'nowrap' }, longDay(e.spent_on)), [e.description, e.session_id && !autoCost(e) ? el('small', {}, `For ${e.session_title}, ${day(e.session_starts)}`) : null, e.note ? el('small', {}, e.note) : null, e.receipt_ref ? el('small', {}, `Receipt ${e.receipt_ref}`) : null], e.category, [e.paid_to || '–', e.paid_by ? el('small', {}, `by ${e.paid_by}`) : null], euro(e.amount_cents), e.to_pay ? pill('To pay', 'warn') : pill('Paid', 'good'),
+                    el('span', { cls: 'bar' }, button('Change', () => form(e), 'small'), autoCost(e) ? button('See game', () => openSession(e.session_id), 'small') : [button('Copy', () => form(null, e), 'small'), button('Delete', () => confirmForm('Delete this cost?', `${e.description}, ${euro(e.amount_cents)}. This can’t be undone.`, 'Delete', async () => { await admin('DELETE', '/expenses/' + e.id); done('Cost deleted.'); }), 'small danger')])]), list.length ? 'No costs match.' : 'No costs yet.')),
+            byType.length > 1 ? card(filtered ? 'These costs by type' : 'All costs by type', null, table(['Type', '#Amount', '#Share'], byType.map(([t, c]) => [t, euro(c), pct(c / total(rows))]))) : null,
         ];
+    }
+    /** What was spent on one game or event, on its own page. Both logins can add to it. */
+    function gameCosts(s) {
+        const costs = s.costs || [], sum = costs.reduce((n, e) => n + e.amount_cents, 0);
+        const c = card(s.event ? 'Costs for this event' : 'Costs for this game', isAdmin() ? (s.event ? 'Hall hire, food, prizes and anything else.' : 'The pitch cost is added when the game is charged. Add anything else: a referee, bibs, balls.') : 'Paid for something for this? Add it and the Super Admin will pay you back.',
+            table(['Date', 'What', 'Who paid', '#Amount', ''], costs.map((e) => [el('span', { cls: 'nowrap' }, longDay(e.spent_on)), [e.description, el('small', {}, e.category), e.note ? el('small', {}, e.note) : null], e.paid_by || e.paid_to || '–', euro(e.amount_cents), e.to_pay ? pill('To pay', 'warn') : pill('Paid', 'good')]), 'Nothing added yet.'),
+            costs.length > 1 ? el('p', { cls: 'muted' }, `${euro(sum)} in all.`) : null);
+        c.querySelector('header').append(el('span', { cls: 'bar' }, isAdmin() && costs.length ? button('All costs', () => { location.hash = 'expenses'; }, 'small') : null, button('Add a cost', () => costForm(null, { fixed: s }), 'small')));
+        return c;
     }
 
     /* ---------- Memberships ---------- */
@@ -891,6 +924,72 @@
             button('Add a Captain/Coach login', () => openForm('Add a Captain/Coach login', [{ name: 'name', label: 'Name', full: true, placeholder: 'Captain, or the person’s name' }, PASSWORD], async (v) => show(v.name, (await admin('POST', '/staff', v)).code), 'Add login', 'Give each person their own, or share one between all captains and coaches.')));
     }
 
+    /* ---------- Website: what the Super Admin can change on the public pages ---------- */
+    const GROUPS = { committee: 'The committee', coach: 'Coaches and managers', women: 'The Women’s Wing' };
+    /** Choose a photo for the team page. It is cut to the shape of the cards here, before it is sent. */
+    function photoPicker(current) {
+        let value; // undefined: keep what is there, null: remove it, text: the new picture
+        const img = el('img', { cls: 'team-thumb', alt: '', src: current || '', hidden: !current });
+        const input = el('input', { type: 'file', accept: 'image/*', 'aria-label': 'Photo' });
+        const status = el('small', {}, current ? '' : 'No photo yet. The person’s initials show instead.');
+        const remove = button('Remove photo', () => { value = null; img.hidden = true; input.value = ''; remove.hidden = true; status.textContent = 'The photo goes when you save.'; }, 'small');
+        remove.hidden = !current;
+        input.addEventListener('change', async () => {
+            const file = input.files[0];
+            if (!file) return;
+            try {
+                const bmp = await createImageBitmap(file);
+                const W = 480, H = 640, scale = Math.max(W / bmp.width, H / bmp.height), w = bmp.width * scale, h = bmp.height * scale;
+                const c = Object.assign(document.createElement('canvas'), { width: W, height: H });
+                c.getContext('2d').drawImage(bmp, (W - w) / 2, (H - h) * 0.25, w, h); // keep the upper part, where faces usually are
+                value = c.toDataURL('image/jpeg', 0.8);
+                img.src = value; img.hidden = false; remove.hidden = false; status.textContent = 'New photo. Save to use it.';
+            } catch { input.value = ''; status.textContent = 'That file isn’t a picture we can use. Try a JPEG or PNG.'; }
+        });
+        return { node: el('div', { cls: 'full photo-pick' }, el('strong', {}, 'Photo'), el('div', { cls: 'bar' }, img, input, remove), status, el('small', {}, 'Use a photo the person is happy to have on the website.')), value: () => value };
+    }
+    function teamForm(p = null, group = 'committee') {
+        let photo;
+        openForm(p ? p.name : 'Add a person', [{ name: 'name', label: 'Name', value: p?.name }, { name: 'role', label: 'Role', value: p?.role, placeholder: 'Treasurer' }, { name: 'section', label: 'Group', options: Object.entries(GROUPS), value: p?.section || group, full: true },
+            { name: 'about', label: 'A few words about them', type: 'area', rows: 4, required: false, value: p?.about, full: true, hint: 'Optional.' }],
+        async (v) => { const picture = photo.value(); await admin(p ? 'PUT' : 'POST', '/team' + (p ? '/' + p.id : ''), { ...v, ...(picture === undefined ? {} : { picture }) }); done(p ? 'Saved. The Our Team page shows it now.' : `${v.name} is on the Our Team page.`); }, 'Save', null,
+        { extra: () => (photo = photoPicker(p?.photo)).node });
+    }
+    async function website() {
+        const [rules, people] = await Promise.all([admin('GET', '/settings'), admin('GET', '/team')]);
+        const save = (message = 'Saved. The website shows it within a minute.') => async (v) => { await admin('PUT', '/settings', v); done(message); };
+        const change = (title, fields, intro, label = 'Change') => button(label, () => openForm(title, fields, save(), 'Save', intro), 'small');
+        const noticeOn = rules.notice_text && (!rules.notice_until || rules.notice_until >= todayIso());
+        const noticeFields = [{ name: 'notice_text', label: 'What should it say?', type: 'area', rows: 3, value: rules.notice_text, full: true, placeholder: 'No game this Saturday: the pitch is closed.', hint: 'Up to 160 characters.' },
+            { name: 'notice_link', label: 'Link for more (optional)', type: 'url', required: false, value: rules.notice_link, full: true, placeholder: 'https://' },
+            { name: 'notice_until', label: 'Last day to show it (optional)', type: 'date', required: false, value: rules.notice_until, min: todayIso(), full: true, hint: 'Empty keeps it up until you take it down.' }];
+        const contact = (label, key, type, hint, optional = true) => [label, rules[key] ? el(type === 'url' ? 'a' : 'span', { cls: 'wrap', ...(type === 'url' ? { href: rules[key], target: '_blank', rel: 'noopener' } : {}) }, rules[key].replace('https://', '')) : pill('Not shown'),
+            change(label, [{ name: key, label, type, required: !optional, value: rules[key], full: true, hint: optional ? `${hint ? hint + ' ' : ''}Leave it empty to take it off the website.` : hint }])];
+        const part = (label, key, text) => { const on = rules[key] !== '0'; return [[label, el('small', {}, text)], on ? pill('Showing', 'good') : pill('Hidden'), button(on ? 'Hide' : 'Show', act(() => save(on ? 'Hidden.' : 'Showing again.')({ [key]: !on })), 'small')]; };
+        const move = (p, up) => act(async () => { await admin('POST', `/team/${p.id}/move`, { up }); render(); });
+        const group = (key) => {
+            const list = people.filter((p) => p.section === key);
+            return [el('h3', {}, GROUPS[key]), table(['', 'Name', 'Role', 'Order', ''], list.map((p, i) => [p.photo ? el('img', { cls: 'team-thumb', src: p.photo, alt: '', loading: 'lazy' }) : el('span', { cls: 'team-thumb team-thumb--none', 'aria-hidden': 'true' }, p.name[0]), el('strong', {}, p.name), p.role,
+                el('span', { cls: 'bar' }, el('button', { type: 'button', cls: 'small', 'aria-label': `Move ${p.name} up`, disabled: i === 0, onclick: move(p, true) }, '↑'), el('button', { type: 'button', cls: 'small', 'aria-label': `Move ${p.name} down`, disabled: i === list.length - 1, onclick: move(p, false) }, '↓')),
+                el('span', { cls: 'bar' }, button('Change', () => teamForm(p), 'small'), button('Remove', () => confirmForm(`Take ${p.name} off the page?`, 'They disappear from the Our Team page. You can add them again later.', 'Remove', async () => { await admin('DELETE', '/team/' + p.id); done(`${p.name} removed.`); }), 'small danger'))]), 'Nobody here, so this part of the page is hidden.'),
+            button(`Add to ${GROUPS[key].replace(/^The /, 'the ')}`, () => teamForm(null, key), 'small')];
+        };
+        return [
+            el('div', { cls: 'bar' }, el('h1', {}, 'Website'), el('a', { cls: 'button', href: 'index.html', target: '_blank', rel: 'noopener' }, 'Open the website')),
+            el('p', { cls: 'muted' }, 'Change what visitors see, without touching any code. Changes show on the website within a minute.'),
+            el('div', { cls: 'grid' },
+                card('Notice on every page', 'A short message at the bottom of every page, for news that can’t wait.',
+                    noticeOn ? el('p', { cls: 'notice-now' }, rules.notice_text, rules.notice_until ? el('small', {}, `Until ${longDay(rules.notice_until)}`) : null) : el('p', { cls: 'empty' }, rules.notice_text ? 'The last notice has ended.' : 'No notice is showing.'),
+                    el('div', { cls: 'bar' }, change('Notice on every page', noticeFields, null, noticeOn ? 'Change' : 'Write a notice'), noticeOn ? button('Take it down', act(() => save('Notice taken down.')({ notice_text: '' })), 'small') : null)),
+                card('What the website shows', null, table(['Part', 'Now', ''], [part('Members', 'show_members', 'Members who agreed to be shown, on the homepage and Our Team.'), part('Penalty of the day', 'show_penalty', 'The game on the homepage.')])),
+                card('Contact details and links', 'Used in the footer, on the Contact page and wherever the website links to them.', table(['', 'Now', ''], [
+                    contact('Email', 'email', 'email', 'Where people write to the club.', false), contact('Phone', 'phone', 'tel', ''), contact('WhatsApp group', 'whatsapp', 'url', 'The invite link to the group.', false),
+                    contact('Facebook', 'facebook', 'url', ''), contact('Instagram', 'instagram', 'url', ''), contact('YouTube', 'youtube', 'url', '')])),
+                card('Homepage', 'The first words under “One club.”', el('p', {}, rules.home_intro), change('Homepage words', [{ name: 'home_intro', label: 'Opening words', type: 'area', rows: 4, value: rules.home_intro, full: true, hint: 'Up to 220 characters.' }]))),
+            card('People on the Our Team page', 'Add people, change their role or photo, and choose the order.', ...Object.keys(GROUPS).flatMap(group)),
+        ];
+    }
+
     /* ---------- Settings ---------- */
     async function settings() {
         const [plans, rules, staff, log] = await Promise.all(['/plans', '/settings', '/staff', '/audit'].map((p) => admin('GET', p)));
@@ -912,7 +1011,8 @@
                     ['SumUp’s fee, for the reports', `${rules.fee_pct}%`, change('SumUp fee', [number('fee_pct', 'Fee (%)', 20, 'Find it in your SumUp account.')])]])),
                 staffCard(staff),
                 card('Membership plans', null, table(['Plan', '#12 months', 'On sale', ''], plans.map((p) => [p.name, euro(p.price_cents), p.active ? pill('Yes', 'good') : pill('No'), button('Change', () => planForm(p), 'small')])), button('Add plan', () => planForm())),
-                card('Links', null, table(['Link', 'Address', ''], [['WhatsApp group', 'whatsapp'], ['Old SumUp football link', 'football_link'], ['Old SumUp jersey link', 'jersey_link']].map(([label, key]) => [label, el('a', { href: rules[key], target: '_blank', rel: 'noopener', cls: 'wrap' }, rules[key].replace('https://', '')), change(label, [{ name: key, label: 'Address', type: 'url', value: rules[key], full: true }])])))),
+                card('Backup', 'One file with everything the club has recorded: players, games, payments, costs and settings. It holds personal details, so keep it somewhere private.', el('a', { cls: 'button', href: '/api/admin/backup', download: true }, 'Download a backup'), el('p', { cls: 'muted' }, 'A good habit is one backup a month. Passwords are never in the file.')),
+                card('Old payment links', 'Only used if card payments on the website are ever switched off. The WhatsApp link is now under Website.', table(['Link', 'Address', ''], [['Old SumUp football link', 'football_link'], ['Old SumUp jersey link', 'jersey_link']].map(([label, key]) => [label, el('a', { href: rules[key], target: '_blank', rel: 'noopener', cls: 'wrap' }, rules[key].replace('https://', '')), change(label, [{ name: key, label: 'Address', type: 'url', value: rules[key], full: true }])])))),
             card('Recent activity', 'The latest 100 changes', table(['When', 'Who', 'What', 'Details'], log.map((a) => [el('span', { cls: 'nowrap' }, stamp(a.at)), a.who, a.action, a.detail]))),
         ].filter(Boolean);
     }
@@ -926,7 +1026,7 @@
     $('alerts').addEventListener('click', async () => {
         try {
             const { rows } = await admin('GET', '/notifications');
-            const KIND = { ready: ['Book the pitch', 'warn'], new_player: ['New player', 'warn'], jersey: ['Jersey', 'good'], membership: ['Member', 'good'], problem: ['Check this', 'bad'], cancelled: ['Cancelled'], charged: ['Charged', 'good'] };
+            const KIND = { ready: ['Book the pitch', 'warn'], new_player: ['New player', 'warn'], jersey: ['Jersey', 'good'], membership: ['Member', 'good'], problem: ['Check this', 'bad'], cost: ['Cost to pay back', 'warn'], cancelled: ['Cancelled'], charged: ['Charged', 'good'] };
             openPanel(true, el('div', { cls: 'bar' }, el('h2', { style: 'margin-right:auto' }, 'Alerts'), button('Close', () => dialog.close(), 'small')),
                 table(['When', '', 'What happened', ''], rows.map((n) => [el('span', { cls: 'nowrap' }, stamp(n.at)), pill(...(KIND[n.kind] || [n.kind])), n.is_read ? n.message : el('strong', {}, n.message), n.person_id ? button('Open', () => openPerson(n.person_id), 'small') : null]), 'Nothing yet. New players, jersey orders, games ready to confirm and problems appear here.'));
             await admin('POST', '/notifications/read');
@@ -935,7 +1035,7 @@
     });
 
     /* ---------- Navigation ---------- */
-    const TABS = { home: ['Home', home], sessions: ['Games', sessions], events: ['Events', events], people: ['Players', people], money: ['Money', money], settings: ['Settings', settings],
+    const TABS = { home: ['Home', home], sessions: ['Games', sessions], events: ['Events', events], people: ['Players', people], money: ['Money', money], website: ['Website', website], settings: ['Settings', settings],
         log: ['Game log', log, 'sessions'], payments: ['Payments', payments, 'money'], expenses: ['Costs', expenses, 'money'], memberships: ['Memberships', memberships, 'money'], jerseys: ['Jerseys', jerseys, 'money'], overview: ['Reports', overview, 'money'] };
     const parent = (tab) => TABS[tab][2] || tab;
     const allowed = () => (isAdmin() ? Object.keys(TABS) : ['home', 'sessions', 'events']);

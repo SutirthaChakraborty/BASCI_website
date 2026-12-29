@@ -6,6 +6,7 @@ import * as admin from './admin.js';
 import { insights } from './insights.js';
 import { findPlaces } from './places.js';
 import { moved, page } from './site.js';
+import * as website from './website.js';
 import { addWeekly, daysOff, getWeekly, saveWeekly } from './weekly.js';
 import * as polls from './polls.js';
 import * as records from './records.js';
@@ -28,6 +29,9 @@ const routes = [
   ['GET', '/api/sessions', open.sessions, 'anyone'],
   ['GET', '/api/days-off', daysOff, 'anyone'],
   ['GET', '/api/members', open.members, 'anyone'],
+  ['GET', '/api/site', website.site, 'anyone'],
+  ['GET', '/api/team', website.team, 'anyone'],
+  ['GET', '/api/team-photo/:id', website.teamPhoto, 'anyone'],
   ['GET', '/api/avatar/:id', avatarImage, 'anyone'],
   ['POST', '/api/book', open.book, 'anyone'],
   ['POST', '/api/join', open.join, 'anyone'],
@@ -89,7 +93,7 @@ const routes = [
   ['POST', '/api/admin/orders', records.addOrder],
   ['PATCH', '/api/admin/orders/:id', records.updateOrder],
   ['GET', '/api/admin/expenses', records.listExpenses],
-  ['POST', '/api/admin/expenses', records.addExpense],
+  ['POST', '/api/admin/expenses', records.addExpense, 'captain'],
   ['PUT', '/api/admin/expenses/:id', records.updateExpense],
   ['DELETE', '/api/admin/expenses/:id', records.deleteExpense],
   ['GET', '/api/admin/plans', admin.listPlans],
@@ -107,6 +111,12 @@ const routes = [
   ['POST', '/api/admin/notifications/read', admin.readNotifications],
   ['GET', '/api/admin/audit', admin.listAudit],
   ['GET', '/api/admin/export/:id', admin.exportCsv],
+  ['GET', '/api/admin/team', website.listTeam],
+  ['POST', '/api/admin/team', website.addTeam],
+  ['PUT', '/api/admin/team/:id', website.updateTeam],
+  ['DELETE', '/api/admin/team/:id', website.removeTeam],
+  ['POST', '/api/admin/team/:id/move', website.moveTeam],
+  ['GET', '/api/admin/backup', website.backup],
 ].map(([method, path, run, role = 'admin']) => ({ method, run, role, re: new RegExp(`^${path.replace(':id', '([\\w-]+)')}$`) }));
 
 async function handle(request, env) {
@@ -127,7 +137,8 @@ async function handle(request, env) {
   // Browsers always send Origin on cross-site writes, so this blocks other sites from acting for a signed-in admin.
   const origin = request.headers.get('origin');
   if (write && origin && origin !== url.origin) throw new HttpError(403, 'Request blocked.');
-  const data = write && request.method !== 'DELETE' ? await body(request) : {};
+  // A team photo is the one thing that is bigger than a form.
+  const data = write && request.method !== 'DELETE' ? await body(request, url.pathname.startsWith('/api/admin/team') ? 300000 : 60000) : {};
   return route.run({ request, env, url, data, user, who: user?.name, id: url.pathname.match(route.re)[1] });
 }
 

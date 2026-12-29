@@ -36,3 +36,16 @@
 .member strong { font: 800 1.1875rem/1.2 var(--font-primary); max-width: 100%; overflow-wrap: anywhere; } .member small { color: var(--color-gray-600); font-size: .9375rem; }
 .members__more { margin-top: 36px; text-align: center; } .members__more[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .member :is(img, .member__letter) { transition: none; } }
+
+/* A notice from the club, set in Club Admin. It sits at the bottom so it never covers the menu. */
+.site-notice { position: fixed; left: 16px; right: 76px; bottom: 16px; z-index: var(--z-sticky); display: flex; align-items: flex-start; gap: 12px; max-width: 720px; padding: 14px 16px; color: var(--ink); background: var(--volt); border-radius: 10px; box-shadow: 0 10px 30px rgb(0 0 0 / .35); font-weight: 600; line-height: 1.4; }
+.site-notice p { margin: 0; flex: 1; overflow-wrap: anywhere; }
+.site-notice a { color: inherit; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.site-notice button { flex: none; width: 44px; height: 44px; margin: -10px -12px -10px 0; font-size: 1.75rem; line-height: 1; color: inherit; background: none; border: 0; border-radius: 8px; cursor: pointer; }
+.site-notice button:focus-visible, .site-notice a:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+@media print { .site-notice { display: none; } }
+/* Parts of the website the Super Admin has switched off. */
+.hide-members [data-members], .hide-penalty #penalty-of-the-day, .hide-penalty a[href$="#penalty-of-the-day"] { display: none !important; }
+/* Someone on the team page without a photo. */
+.team-card__letters, .manager__letters { display: grid; place-items: center; width: 100%; height: 100%; min-height: 220px; font-size: clamp(2.5rem, 8vw, 5rem); font-weight: 800; letter-spacing: .04em; color: var(--chalk); background: radial-gradient(90% 90% at 30% 20%, #1c4a31, var(--ink)); }
+.manager + .manager { margin-top: clamp(16px, 3vw, 32px); }

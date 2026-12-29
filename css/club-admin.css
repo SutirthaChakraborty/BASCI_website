@@ -129,3 +129,13 @@ details.more { border-top: 1px solid var(--line); padding-top: 6px; } details.mo
 .panel .profile { border-top: 1px solid var(--line); padding-top: 16px; font-size: 14px; } .panel .profile .club-check { font-weight: 400; } .panel .profile .btn { border: 1px solid #b9c1bb; border-radius: 8px; background: #fff; } .panel .profile .club-link { font-size: 14px; }
 a.button.primary { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; } a.button.primary:hover { background: #124a1f; } .panel .fields label[hidden] { display: none; }
 @media (max-width: 720px) { .top__links { flex-wrap: wrap; row-gap: 4px; } .top__links #who { flex-basis: 100%; } }
+
+/* Website page and costs */
+.filters { padding: 4px 0 12px; }
+.team-thumb { width: 42px; height: 56px; object-fit: cover; border-radius: 6px; background: #eceeec; display: inline-grid; place-items: center; font-weight: 700; color: var(--ink2); vertical-align: middle; }
+.photo-pick { display: grid; gap: 6px; }
+.photo-pick .team-thumb { width: 60px; height: 80px; }
+.photo-pick input[type=file] { max-width: 100%; }
+.notice-now { background: #f4f9c9; border-radius: 10px; padding: 12px 14px; font-weight: 600; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.card h3 { margin: 14px 0 6px; }
+td small { display: block; color: var(--ink2); }
