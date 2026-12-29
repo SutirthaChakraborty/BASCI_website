@@ -133,9 +133,9 @@ a.button.primary { background: var(--green); border-color: var(--green); color: 
 /* Website page and costs */
 .filters { padding: 4px 0 12px; }
 .team-thumb { width: 42px; height: 56px; object-fit: cover; border-radius: 6px; background: #eceeec; display: inline-grid; place-items: center; font-weight: 700; color: var(--ink2); vertical-align: middle; }
-.photo-pick { display: grid; gap: 6px; }
+.photo-pick { display: grid; gap: 6px; min-width: 0; }
 .photo-pick .team-thumb { width: 60px; height: 80px; }
-.photo-pick input[type=file] { max-width: 100%; }
+.photo-pick input[type=file] { flex: 1 1 160px; min-width: 0; width: 100%; max-width: 100%; }
 .notice-now { background: #f4f9c9; border-radius: 10px; padding: 12px 14px; font-weight: 600; display: grid; gap: 4px; overflow-wrap: anywhere; }
 .card h3 { margin: 14px 0 6px; }
 td small { display: block; color: var(--ink2); }
