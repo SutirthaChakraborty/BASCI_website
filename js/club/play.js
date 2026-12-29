@@ -83,31 +83,66 @@
     /** Where the game stands: collecting players, waiting for the pitch, or on. */
     function stage(s) {
         const n = s.players.length;
+        if (s.event && s.confirmed) return null;
         if (s.confirmed) return el('p', { cls: 'stage stage--on' }, el('strong', {}, 'Game on'), ' The pitch is booked.');
         const enough = n >= s.needed;
-        return el('div', { cls: 'stage' }, el('p', {}, el('strong', {}, enough ? 'Enough players.' : `${n} of ${s.needed} players needed.`), enough ? ' The club is booking the pitch now.' : ' The club books the pitch when enough have signed up.'),
+        return el('div', { cls: 'stage' }, el('p', {}, el('strong', {}, enough ? 'Enough players.' : `${n} of ${s.needed} ${s.event ? 'people' : 'players'} needed.`), enough ? ` The club is booking ${s.event ? 'it' : 'the pitch'} now.` : ` The club books ${s.event ? 'it' : 'the pitch'} when enough have signed up.`),
             el('div', { cls: 'stage__bar', 'aria-hidden': 'true' }, el('i', { style: `width: ${Math.min(100, Math.round(n / s.needed * 100))}%` })));
     }
+    const EVENTS = { tournament: 'Tournament', women: 'Women’s event', social: 'Social', badminton: 'Badminton', cricket: 'Cricket', hike: 'Hike', other: 'Event' };
     function card(s) {
         const left = Math.max(0, s.capacity - s.taken);
         const waiting = s.taken - s.players.length;
         return el('article', { cls: 'ticket', id: `game-${s.id}` },
             el('div', { cls: 'ticket__date' }, el('span', {}, day(s.starts_at, { weekday: 'short' })), el('strong', {}, day(s.starts_at, { day: 'numeric' })), el('span', {}, day(s.starts_at, { month: 'short' }))),
-            el('div', { cls: 'ticket__body' }, el('h3', {}, s.title), el('p', {}, `${time(s.starts_at)}–${time(s.ends_at)}, ${s.venue}`), place(s), stage(s),
+            el('div', { cls: 'ticket__body' }, s.event ? el('p', { cls: 'ticket__kind' }, EVENTS[s.event]) : null, el('h3', {}, s.title), el('p', {}, `${time(s.starts_at)}–${time(s.ends_at)}, ${s.venue}`), s.moved_from ? el('p', { cls: 'ticket__moved' }, `New time. It was ${day(s.moved_from)}, ${time(s.moved_from)}.`) : null, s.about ? el('p', { cls: 'ticket__about' }, s.about) : null, place(s), stage(s),
                 s.capacity <= 30 ? el('div', { cls: 'spots', role: 'img', 'aria-label': `${s.taken} of ${s.capacity} places taken` }, Array.from({ length: s.capacity }, (_, i) => el('i', { cls: i < s.players.length ? 'is-in' : i < s.taken ? 'is-paying' : '' }))) : null,
                 el('p', { cls: 'ticket__count' }, left ? `${left} of ${s.capacity} places left` : 'Full', waiting > 0 ? `, ${waiting} paying now` : ''),
-                s.players.length && !s.teams ? el('details', {}, el('summary', {}, `${s.confirmed ? 'Who’s playing' : 'Who’s signed up'} (${s.players.length})`), el('ul', { cls: 'club-players' }, s.players.map((p) => el('li', {}, p.name || 'Player')))) : null),
+                s.players.length && !s.teams ? el('details', {}, el('summary', {}, `${s.confirmed && !s.event ? 'Who’s playing' : 'Who’s signed up'} (${s.players.length})`), el('ul', { cls: 'club-players' }, s.players.map((p) => el('li', {}, p.name || 'Player')))) : null),
             el('div', { cls: 'ticket__buy' }, el('strong', {}, s.price_cents ? `${s.pricing === 'split' ? 'About ' : ''}${euro(s.price_cents)}` : 'Free'), buttons(s)),
             s.teams ? el('div', { cls: 'ticket__teams' }, el('h4', {}, 'The teams'), pitch(s.teams)) : null);
     }
+
+    /* ---------- Who's free? Dates the club is thinking about ---------- */
+    const FREE = [['yes', 'I’m free'], ['maybe', 'Maybe'], ['no', 'Can’t']];
+    function ask(p) {
+        const chosen = Object.fromEntries(p.dates.map((d) => [d.id, player?.answers[d.id]]).filter(([, a]) => a));
+        const error = el('p', { cls: 'club-form__error', role: 'alert' });
+        const send = el('button', { cls: 'btn btn--primary' }, Object.keys(chosen).length ? 'Change my answer' : 'Send my answer');
+        const tally = (d) => [d.yes ? `${d.yes} free` : null, d.maybe ? `${d.maybe} maybe` : null].filter(Boolean).join(', ') || 'No answers yet';
+        const row = (d) => {
+            const label = `${day(d.starts_at, { weekday: 'long', day: 'numeric', month: 'long' })}${d.starts_at.length > 10 ? `, ${time(d.starts_at)}` : ''}`;
+            const options = FREE.map(([v, l]) => el('button', { type: 'button', cls: 'ask__pick', 'aria-pressed': String(chosen[d.id] === v), onclick: (e) => { chosen[d.id] = v; for (const b of options) b.setAttribute('aria-pressed', String(b === e.currentTarget)); error.textContent = ''; } }, l));
+            return el('div', { cls: 'ask__date', role: 'group', 'aria-label': label }, el('div', {}, el('strong', {}, label), el('small', {}, tally(d))), el('div', { cls: 'ask__picks' }, options));
+        };
+        return el('form', { cls: 'club-form ask', id: `ask-${p.id}`, onsubmit: async (e) => {
+            e.preventDefault();
+            const f = e.currentTarget;
+            if (!Object.keys(chosen).length) { error.textContent = 'Choose an answer for at least one date.'; return; }
+            send.disabled = true;
+            try { await api('POST', `/polls/${p.id}/answer`, { answers: chosen, ...window.Club.details(f) }); await load(); say('Thanks! Your answer is saved. You can change it here any time.'); } catch (err) { error.textContent = err.message; send.disabled = false; }
+        } }, el('h3', {}, p.title), p.venue ? el('p', {}, p.venue) : null, p.note ? el('p', {}, p.note) : null, p.dates.map(row),
+        player ? null : el('div', { cls: 'ask__who' }, el('label', {}, 'Your name ', el('input', { name: 'name', autocomplete: 'name', maxlength: 80, required: true })), el('label', {}, 'Email ', el('input', { name: 'email', type: 'email', autocomplete: 'email', maxlength: 200, required: true }))),
+        error, el('div', { cls: 'club-form__actions' }, send));
+    }
+    async function polls() {
+        let list = [];
+        try { list = await api('GET', '/polls'); } catch { /* no booking service here */ }
+        $('polls').replaceChildren(...(list.length ? [el('h2', {}, 'Are you free?'), el('p', { cls: 'club-hint' }, 'We’re thinking about these dates. Tell us if you could come. You don’t pay anything, and other visitors only see how many are free.'), ...list.map(ask)] : []));
+        if (list.length && location.hash === '#polls' && !asked) $('polls').scrollIntoView();
+        asked = true;
+    }
+    let asked = false;
 
     function open(s) {
         chosen = s;
         $('bookError').textContent = '';
         $('bookTitle').textContent = s.title;
         $('bookWhen').textContent = `${day(s.starts_at)}, ${time(s.starts_at)}–${time(s.ends_at)}, ${s.venue}`;
-        $('bookTerms').textContent = s.confirmed ? '' : `This game goes ahead once ${s.needed} players have signed up and the pitch is booked. If it doesn’t, ${s.price_cents ? 'your money stays on your balance for another game, or you can ask us for it back' : 'we’ll take it off the list'}.`;
+        $('bookTerms').textContent = s.confirmed ? '' : `This ${s.event ? 'event' : 'game'} goes ahead once ${s.needed} ${s.event ? 'people' : 'players'} have signed up and the ${s.event ? 'place' : 'pitch'} is booked. If it doesn’t, ${s.price_cents ? 'your money stays on your balance for another game, or you can ask us for it back' : 'we’ll take it off the list'}.`;
         $('bookTerms').hidden = s.confirmed;
+        const position = form.elements.position; // only football teams need it
+        if (position) position.closest('label').hidden = s.sport !== 'football';
         $('bookSubmit').textContent = s.price_cents ? `${s.confirmed ? 'Pay' : 'Register and pay'} ${euro(s.price_cents)}` : s.confirmed ? 'Join' : 'Register';
         $('bookSubmit').disabled = false;
         dialog.showModal();
@@ -130,10 +165,12 @@
         $('me').replaceChildren(player ? myCard(player) : '');
         $('whoIs').replaceChildren(player ? whoIs(player) : '');
         $('split').hidden = true;
+        const asking = polls();
         try {
             const list = await api('GET', '/sessions');
             $('split').hidden = !list.some((s) => s.pricing === 'split');
             $('sessions').replaceChildren(...(list.length ? list.map(card) : [el('div', { cls: 'club-empty' }, el('h3', {}, 'No sessions open yet'), el('p', {}, 'New sessions are announced in the WhatsApp group.'), whatsappLink())]));
+            await asking;
             arrive(list);
         } catch (e) {
             // Until the booking service is live, the club's own SumUp page still takes football payments.
@@ -148,7 +185,7 @@
         $('bookError').textContent = '';
         try {
             const r = await api('POST', '/book', { session_id: chosen.id, ...window.Club.details(form), hide_name: new FormData(form).has('hide_name') });
-            if (!r.url) { dialog.close(); say(chosen.confirmed ? 'You’re in! See you on the pitch.' : 'You’re signed up! Check back here to see when the game is confirmed.'); }
+            if (!r.url) { dialog.close(); say(chosen.confirmed ? `You’re in! See you ${chosen.event ? 'there' : 'on the pitch'}.` : 'You’re signed up! Check back here to see when it’s confirmed.'); }
             await go(r);
         } catch (err) {
             $('bookError').textContent = err.message;

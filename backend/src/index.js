@@ -5,6 +5,8 @@ import * as open from './public.js';
 import * as admin from './admin.js';
 import { insights } from './insights.js';
 import { findPlaces } from './places.js';
+import * as polls from './polls.js';
+import * as records from './records.js';
 
 async function login({ request, env, url, data }) {
   await rateLimit(env.DB, `login:${clientIp(request)}`, 8, 15);
@@ -28,6 +30,9 @@ const routes = [
   ['POST', '/api/topup', open.topUp, 'anyone'],
   ['POST', '/api/bookings/:id/cancel', open.cancelBooking, 'anyone'],
 
+  ['GET', '/api/polls', polls.openPolls, 'anyone'],
+  ['POST', '/api/polls/:id/answer', polls.answerPoll, 'anyone'],
+
   ['POST', '/api/admin/login', login, 'anyone'],
   ['POST', '/api/admin/logout', () => json({ ok: true }, 200, { 'set-cookie': clearCookie }), 'anyone'],
   ['GET', '/api/admin/me', ({ user }) => json(user), 'manager'],
@@ -39,12 +44,17 @@ const routes = [
   ['GET', '/api/admin/people', admin.listPeople, 'manager'],
   ['PATCH', '/api/admin/people/:id', admin.updatePerson, 'manager'],
   ['POST', '/api/admin/positions', admin.updatePositions, 'manager'],
+  ['GET', '/api/admin/polls', polls.listPolls, 'manager'],
 
   ['GET', '/api/admin/insights', insights],
   ['GET', '/api/admin/places', findPlaces],
   ['POST', '/api/admin/sessions', admin.createSessions],
   ['PUT', '/api/admin/sessions/:id', admin.updateSession],
   ['POST', '/api/admin/sessions/:id/confirm', admin.confirmSession],
+  ['POST', '/api/admin/sessions/:id/move', admin.moveSession],
+  ['POST', '/api/admin/polls', polls.createPoll],
+  ['PATCH', '/api/admin/polls/:id', polls.updatePoll],
+  ['DELETE', '/api/admin/polls/:id', polls.deletePoll],
   ['POST', '/api/admin/sessions/:id/settle', admin.settle],
   ['POST', '/api/admin/sessions/:id/unsettle', admin.unsettle],
   ['GET', '/api/admin/payments', admin.listPayments],
@@ -56,12 +66,21 @@ const routes = [
   ['POST', '/api/admin/people/:id/adjust', admin.adjustBalance],
   ['POST', '/api/admin/people/:id/link', admin.personLink],
   ['POST', '/api/admin/people/:id/merge', admin.mergePeople],
-  ['POST', '/api/admin/memberships', admin.addMembership],
-  ['GET', '/api/admin/orders', admin.listOrders],
-  ['PATCH', '/api/admin/orders/:id', admin.updateOrder],
-  ['GET', '/api/admin/expenses', admin.listExpenses],
-  ['POST', '/api/admin/expenses', admin.addExpense],
-  ['DELETE', '/api/admin/expenses/:id', admin.deleteExpense],
+  ['GET', '/api/admin/memberships', records.listMemberships],
+  ['POST', '/api/admin/memberships', records.addMembership],
+  ['PATCH', '/api/admin/memberships/:id', records.updateMembership],
+  ['GET', '/api/admin/log', records.gameLog],
+  ['POST', '/api/admin/log/fill', records.fillRecords],
+  ['PATCH', '/api/admin/sessions/:id/record', records.updateRecord],
+  ['PATCH', '/api/admin/payments/:id', records.updatePayment],
+  ['DELETE', '/api/admin/payments/:id', records.deletePayment],
+  ['GET', '/api/admin/orders', records.listOrders],
+  ['POST', '/api/admin/orders', records.addOrder],
+  ['PATCH', '/api/admin/orders/:id', records.updateOrder],
+  ['GET', '/api/admin/expenses', records.listExpenses],
+  ['POST', '/api/admin/expenses', records.addExpense],
+  ['PUT', '/api/admin/expenses/:id', records.updateExpense],
+  ['DELETE', '/api/admin/expenses/:id', records.deleteExpense],
   ['GET', '/api/admin/plans', admin.listPlans],
   ['POST', '/api/admin/plans', admin.addPlan],
   ['PUT', '/api/admin/plans/:id', admin.updatePlan],

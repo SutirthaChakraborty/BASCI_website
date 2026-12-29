@@ -26,15 +26,15 @@
         ...window.CLUB_EVENTS.map((e) => ({ ...e, start: e.on.length > 7 && e.from?.[0] ? `${e.on}T${e.from[0]}` : null, end: e.from?.[1] ? `${e.on}T${e.from[1]}` : null })),
         ...games.map((g) => ({
             on: g.starts_at.slice(0, 10), start: g.starts_at, end: g.ends_at, title: g.title, where: g.venue, game: g,
-            kind: g.sport === 'other' ? 'social' : g.sport,
-            note: !g.open ? 'Booking closed' : g.taken >= g.capacity ? 'Full' : `${g.confirmed ? 'Game on. ' : `Signing up: ${g.players.length} of ${g.needed} players needed. `}${g.capacity - g.taken} of ${g.capacity} places left`
+            kind: g.event ? (KINDS[g.event] ? g.event : 'social') : g.sport === 'other' ? 'social' : g.sport,
+            note: !g.open ? 'Booking closed' : g.taken >= g.capacity ? 'Full' : `${g.moved_from ? 'New time. ' : ''}${g.confirmed ? 'Game on. ' : `Signing up: ${g.players.length} of ${g.needed} players needed. `}${g.capacity - g.taken} of ${g.capacity} places left`
         }))
     ];
     // The weekly sessions, for the year ahead. A bookable game takes the place of the plain entry on its day.
     const limit = Date.parse(T.day) + 365 * 864e5;
     for (const w of window.CLUB_WEEK || []) {
         for (let on = T.next(w.weekday); Date.parse(on) < limit; on = T.next(w.weekday, new Date(Date.parse(on) + 864e5).toISOString().slice(0, 10))) {
-            if (!events.some((e) => e.on === on && e.kind === w.kind)) events.push({ ...w, on, start: null, end: null, weekly: true });
+            if (!events.some((e) => (e.on === on && e.kind === w.kind) || e.game?.moved_from?.slice(0, 10) === on)) events.push({ ...w, on, start: null, end: null, weekly: true });
         }
     }
     events.sort((a, b) => a.on.localeCompare(b.on));

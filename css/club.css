@@ -143,3 +143,15 @@ button.shirt[aria-pressed=true] { border-color: #d9f23c; background: rgba(0,0,0,
 .stage__bar { height: 10px; margin-top: 8px; border-radius: 5px; background: var(--rule); overflow: hidden; }
 .stage__bar i { display: block; height: 100%; border-radius: 5px; background: var(--turf); transition: width .6s cubic-bezier(.2, .8, .3, 1); }
 .my-card__off { border-left: 4px solid var(--tango); padding: 8px 14px; margin-bottom: 14px; font-weight: 600; }
+.ticket__moved { display: inline-block; background: #fff0cc; border-radius: 5px; padding: 3px 10px; font-weight: 600; }
+/* Who's free? */
+.asks { display: grid; gap: 16px; scroll-margin-top: 90px; } .asks:empty { display: none; }
+.ask { display: grid; gap: 12px; padding: 22px; } .ask p { margin: 0; }
+.ask__date { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 20px; border-top: 1px solid var(--rule); padding-top: 12px; }
+.ask__date small { display: block; }
+.ask__picks { display: flex; gap: 8px; }
+.ask__pick { min-height: 44px; padding: 8px 16px; border: 1.5px solid #7d8a83; border-radius: 6px; background: #fff; color: var(--ink); font: 700 1rem/1.2 var(--font-primary); cursor: pointer; }
+.ask__pick[aria-pressed="true"] { background: var(--turf); border-color: var(--turf); color: #fff; }
+.ask__who { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.ticket__kind { font-weight: 700; color: var(--turf); } .ticket__about { max-width: 60ch; white-space: pre-line; }
+.club-form label[hidden] { display: none !important; }

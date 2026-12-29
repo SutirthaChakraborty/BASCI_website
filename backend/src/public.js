@@ -21,7 +21,7 @@ export async function club({ env, url }) {
 export async function sessions({ env }) {
   const [list, players] = await env.DB.batch([
     env.DB.prepare(`SELECT s.*, (SELECT COUNT(*) FROM bookings b WHERE b.session_id = s.id AND ${LIVE}) taken
-      FROM sessions s WHERE s.status != 'cancelled' AND s.ends_at > ?2 ORDER BY s.starts_at LIMIT 12`).bind(now(), irishNow()),
+      FROM sessions s WHERE s.status != 'cancelled' AND s.ends_at > ?2 ORDER BY s.starts_at LIMIT 24`).bind(now(), irishNow()),
     env.DB.prepare(`SELECT b.id, b.session_id, b.name, b.hide_name, pe.position, pe.rating FROM bookings b JOIN sessions s ON s.id = b.session_id JOIN people pe ON pe.id = b.person_id
       WHERE b.status = 'confirmed' AND s.status != 'cancelled' AND s.ends_at > ? ORDER BY b.created_at`).bind(irishNow()),
   ]);
@@ -32,8 +32,8 @@ export async function sessions({ env }) {
     const shown = (p) => ({ name: p.hide_name ? null : first(p.name), position: p.position });
     const ready = s.sport === 'football' && s.confirmed_at && mine.length >= 4 && (s.teams_published || (hours && s.starts_at <= irishIn(hours)));
     return {
-      id: s.id, sport: s.sport, title: s.title, starts_at: s.starts_at, ends_at: s.ends_at, venue: s.venue, where: whereIs(s), price_cents: s.price_cents, pricing: s.pricing,
-      capacity: s.capacity, taken: s.taken, open: s.status === 'open' && s.starts_at > irishNow(), confirmed: Boolean(s.confirmed_at), needed: s.min_players, players: mine.map(shown),
+      id: s.id, sport: s.sport, event: s.event, about: s.about, title: s.title, starts_at: s.starts_at, ends_at: s.ends_at, venue: s.venue, where: whereIs(s), price_cents: s.price_cents, pricing: s.pricing,
+      capacity: s.capacity, taken: s.taken, open: s.status === 'open' && s.starts_at > irishNow(), confirmed: Boolean(s.confirmed_at), needed: s.min_players, moved_from: s.moved_from, players: mine.map(shown),
       teams: ready ? teamsFor(s, mine).teams.map((t) => ({ name: t.name, players: t.players.map(shown) })) : null,
     };
   }));
@@ -49,20 +49,21 @@ export async function me({ request, env }) {
   const db = env.DB;
   const p = await mustBePlayer(request, env);
   const c = await settings(db);
-  const [bal, member, ledger, bookings, term, calledOff] = await Promise.all([
+  const [bal, member, ledger, bookings, term, calledOff, answers] = await Promise.all([
     balances(db, p.id),
     db.prepare(`SELECT ${IS_MEMBER('p', '?2')} m FROM people p WHERE p.id = ?1`).bind(p.id, irishNow().slice(0, 10)).first(),
     all(db.prepare('SELECT amount_cents, kind, note, on_date FROM ledger WHERE person_id = ? ORDER BY on_date DESC, created_at DESC LIMIT 60').bind(p.id)),
-    all(db.prepare(`SELECT b.id, b.session_id, b.status, b.price_cents, s.starts_at, pay.checkout_url FROM bookings b JOIN sessions s ON s.id = b.session_id LEFT JOIN payments pay ON pay.id = b.payment_id
+    all(db.prepare(`SELECT b.id, b.session_id, b.status, b.price_cents, s.starts_at, s.moved_from, pay.checkout_url FROM bookings b JOIN sessions s ON s.id = b.session_id LEFT JOIN payments pay ON pay.id = b.payment_id
       WHERE b.person_id = ?2 AND ${LIVE} AND s.status != 'cancelled' AND s.starts_at > ?3`).bind(now(), p.id, irishNow())),
     db.prepare(`SELECT MAX(ends_on) e FROM memberships WHERE person_id = ? AND status = 'active'`).bind(p.id).first(),
     all(db.prepare(`SELECT s.title, s.starts_at FROM bookings b JOIN sessions s ON s.id = b.session_id WHERE b.person_id = ? AND b.status = 'confirmed' AND s.status = 'cancelled' AND s.starts_at > ? ORDER BY s.starts_at`).bind(p.id, irishIn(-48))),
+    all(db.prepare('SELECT date_id, answer FROM poll_answers WHERE person_id = ?').bind(p.id)),
   ]);
   const games = (await db.prepare(`SELECT COUNT(*) n FROM bookings b JOIN sessions s ON s.id = b.session_id WHERE b.person_id = ? AND b.status = 'confirmed' AND s.status != 'cancelled' AND s.starts_at < ? AND COALESCE(b.attended, 1) = 1`).bind(p.id, irishNow()).first()).n;
   return json({
     name: p.name.trim(), position: p.position, ask_position: p.position === 'ANY' && !p.position_chosen, phone: p.phone, email: p.email, member: Boolean(member.m), member_until: term.e, discount_pct: member.m ? c.discount_pct : 0,
-    ...bal, can_owe_cents: p.is_new ? 0 : c.owe_limit_cents, games, ledger, called_off: calledOff,
-    bookings: bookings.map((b) => ({ ...b, can_cancel: b.status === 'pending' || b.starts_at > irishIn(c.cancel_hours) })),
+    ...bal, can_owe_cents: p.is_new ? 0 : c.owe_limit_cents, games, ledger, called_off: calledOff, answers: Object.fromEntries(answers.map((a) => [a.date_id, a.answer])),
+    bookings: bookings.map((b) => ({ ...b, can_cancel: b.status === 'pending' || Boolean(b.moved_from) || b.starts_at > irishIn(c.cancel_hours) })),
   });
 }
 export async function updateMe({ request, env, data }) {
@@ -74,7 +75,7 @@ export async function updateMe({ request, env, data }) {
 }
 
 /** Who is acting: the player whose private link is on this device, or the person named in the form. */
-async function whoIs({ request, env, data }) {
+export async function whoIs({ request, env, data }) {
   const known = await readPlayer(request, env);
   if (known) return { person: known, known: true, created: false };
   const found = await findOrCreatePerson(env.DB, {
@@ -83,7 +84,7 @@ async function whoIs({ request, env, data }) {
   return { ...found, known: false };
 }
 // A brand new player gets their private link at once. For an existing email it is never handed out, because anyone could type it.
-const withToken = async (env, who, out) => json(who.created ? { ...out, token: await playerToken(env, who.person) } : out);
+export const withToken = async (env, who, out) => json(who.created ? { ...out, token: await playerToken(env, who.person) } : out);
 
 export async function book(ctx) {
   const { request, env, url, data } = ctx;
@@ -104,8 +105,8 @@ export async function book(ctx) {
   const place = (paymentId, holdUntil) => claimPlace(db, { sessionId: s.id, personId: person.id, paymentId, name: person.name.trim(), hideName: data.hide_name === true, status: paymentId ? 'pending' : 'confirmed', holdUntil, price });
   // Only someone using their own private link may spend a balance or pay later.
   const available = known ? (await balances(db, person.id)).available : 0;
-  // Until a game is confirmed, a place counts only once it is paid for, so the admin can rely on the number.
-  const allowed = price === 0 || (known && available - price >= -(person.is_new || !s.confirmed_at ? 0 : c.owe_limit_cents));
+  // Until a game is confirmed, a place counts only once it is paid for, so the admin can rely on the number. Events are always paid up front.
+  const allowed = price === 0 || (known && available - price >= -(person.is_new || !s.confirmed_at || s.event ? 0 : c.owe_limit_cents));
   const least = Math.max(MIN_CARD, allowed ? 0 : price - available);
   if (data.amount_cents === undefined && allowed) {
     if (!(await place().run()).meta.changes) throw new HttpError(409, 'Sorry, the last place has just been taken.');
@@ -121,10 +122,11 @@ export async function book(ctx) {
 export async function cancelBooking({ request, env, id: bookingId }) {
   const db = env.DB;
   const p = await mustBePlayer(request, env);
-  const b = await db.prepare(`SELECT b.*, s.title, s.starts_at, s.settled_at FROM bookings b JOIN sessions s ON s.id = b.session_id WHERE b.id = ? AND b.person_id = ? AND b.status != 'cancelled'`).bind(bookingId, p.id).first();
+  const b = await db.prepare(`SELECT b.*, s.title, s.starts_at, s.moved_from, s.settled_at FROM bookings b JOIN sessions s ON s.id = b.session_id WHERE b.id = ? AND b.person_id = ? AND b.status != 'cancelled'`).bind(bookingId, p.id).first();
   if (!b || b.settled_at) throw new HttpError(404, 'Booking not found.');
   const { cancel_hours: hours } = await settings(db);
-  if (b.status === 'confirmed' && b.starts_at <= irishIn(hours)) throw new HttpError(409, `It’s less than ${hours} hours to the game. Please message the club.`);
+  // Someone who signed up for another day may leave at any time before the start.
+  if (b.status === 'confirmed' && b.starts_at <= irishIn(b.moved_from ? 0 : hours)) throw new HttpError(409, `It’s less than ${hours} hours to the game. Please message the club.`);
   // Dropping the payment link means a payment finished later goes to their balance and doesn't bring the place back.
   await db.prepare(`UPDATE bookings SET status = 'cancelled', payment_id = CASE status WHEN 'pending' THEN NULL ELSE payment_id END WHERE id = ?`).bind(b.id).run();
   await watchNumbers(db, b.session_id);

@@ -35,15 +35,16 @@
     const nice = (wall) => { const n = T.daysTo(wall); return n === 0 ? 'today' : n === 1 ? 'tomorrow' : T.say(wall, n < 7 ? { weekday: 'long' } : { weekday: 'long', day: 'numeric', month: 'long' }); };
     /** One entry for each weekly session, with the bookable game on that day if there is one, plus any other game coming up. */
     function sessions(games) {
-        const open = (games || []).filter((g) => g.sport === 'football');
+        const open = (games || []).filter((g) => g.sport === 'football' && !g.event);
         const list = (window.CLUB_WEEK || []).map((w) => {
             const on = T.next(w.weekday);
-            const game = open.find((g) => new Date(`${g.starts_at.slice(0, 10)}T12:00Z`).getUTCDay() === w.weekday && T.daysTo(g.starts_at) < 14);
+            const was = (g) => g.moved_from?.slice(0, 10) === on; // this week's session, moved to another day
+            const game = open.find(was) || open.find((g) => !g.moved_from && new Date(`${g.starts_at.slice(0, 10)}T12:00Z`).getUTCDay() === w.weekday && T.daysTo(g.starts_at) < 14);
             return { on: game ? game.starts_at.slice(0, 10) : on, title: w.title, where: game ? game.venue : w.where, game };
         });
         for (const game of open) {
             const day = new Date(`${game.starts_at.slice(0, 10)}T12:00Z`).getUTCDay();
-            if (T.daysTo(game.starts_at) < 14 && !(window.CLUB_WEEK || []).some((w) => w.weekday === day)) list.push({ on: game.starts_at.slice(0, 10), title: game.title, where: game.venue, game });
+            if (T.daysTo(game.starts_at) < 14 && !list.some((s) => s.game === game) && (game.moved_from || !(window.CLUB_WEEK || []).some((w) => w.weekday === day))) list.push({ on: game.starts_at.slice(0, 10), title: game.title, where: game.venue, game });
         }
         return list.sort((a, b) => a.on.localeCompare(b.on));
     }
@@ -381,7 +382,20 @@
     for (const part of [shot, depth, doors, year, penalty]) {
         try { part(); } catch (err) { console.error(`BASCI: ${part.name} failed`, err); }
     }
-    T.games().then((games) => { const list = sessions(games); hero(list); spots(list); }).catch((err) => console.error('BASCI: games failed', err));
+    /* Tournaments and other events that are open for sign-up */
+    function openEvents(games) {
+        const list = (games || []).filter((g) => g.event && g.open && g.taken < g.capacity).slice(0, 3);
+        $('#openEvents').append(...list.map((g) => h('p', { class: 'ask-strip' }, h('strong', {}, g.title), ` ${T.say(g.starts_at, { weekday: 'long', day: 'numeric', month: 'long' })}, ${g.venue}. ${g.capacity - g.taken} places left. `, h('a', { href: `pages/play.html#book=${g.id}` }, g.price_cents ? 'Sign up and pay' : 'Sign up'))));
+    }
+    /* Dates the club is asking about */
+    fetch('/api/polls').then((r) => (r.ok ? r.json() : [])).then((list) => {
+        if (!Array.isArray(list) || !list.length) return;
+        const p = list[0];
+        const say = p.dates.slice(0, 3).map((d) => T.say(d.starts_at.slice(0, 10), { weekday: 'short', day: 'numeric', month: 'short' })).join(', ');
+        $('#askFree').append(h('strong', {}, `Are you free for ${p.title}?`), ` ${say}. `, h('a', { href: 'pages/play.html#polls' }, list.length > 1 ? `Answer this and ${list.length - 1} more` : 'Tell us if you can come'));
+        $('#askFree').hidden = false;
+    }).catch(() => { /* no booking service here */ });
+    T.games().then((games) => { openEvents(games); const list = sessions(games); hero(list); spots(list); }).catch((err) => console.error('BASCI: games failed', err));
     // left open overnight? show the new day
     document.addEventListener('visibilitychange', () => {
         const now = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Dublin' }).slice(0, 10);

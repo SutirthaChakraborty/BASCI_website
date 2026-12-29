@@ -245,4 +245,4 @@ button.place[aria-pressed="true"] small { padding: 3px 7px; color: var(--ink); b
 @media (max-width: 700px) {
     .pen__stage video { aspect-ratio: 4 / 5; object-position: 42% 50%; }
 }
-
+.ask-strip { margin-top: 28px; padding: 14px 20px; border: 1.5px solid var(--volt); border-radius: 8px; font-size: 1.0625rem; } .ask-strip a { color: var(--volt); font-weight: 700; }

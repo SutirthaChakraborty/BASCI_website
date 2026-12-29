@@ -1,39 +1,47 @@
-import { HttpError, NUMBER_SETTINGS, addDays, addYear, all, audit, bad, date, dateTime, dmy, email, euro, id, int, json, notify, now, oneOf, optional, price, settings, text, today } from './util.js';
+import { HttpError, NUMBER_SETTINGS, addDays, addYear, all, audit, bad, date, dateTime, dmy, email, euro, id, int, irishNow, json, notify, now, oneOf, optional, price, settings, text, today } from './util.js';
 import { BALANCE, IS_MEMBER, RESERVED, charge, claimPlace, findOrCreatePerson, gameNote, insertPayment, ledgerRow, live, manualPayment, nextTerm, shares, syncAll, watchNumbers } from './payments.js';
 import { codeHash, newCode, playerToken } from './auth.js';
 import { refund } from './sumup.js';
 import { autoTeams, teamNames, teamsFor } from './teams.js';
 import { POSITIONS } from './public.js';
 import { placeFields, whereIs } from './places.js';
+import { exportGames, historyOf } from './records.js';
 
-const MANUAL = ['cash', 'bank', 'link', 'wix'];
+export const MANUAL = ['cash', 'bank', 'link', 'wix'];
 const METHODS = ['sumup', 'demo', 'sheet', ...MANUAL];
 const KINDS = ['football', 'badminton', 'membership', 'jersey', 'other'];
 const isManager = (ctx) => ctx.user.role === 'manager';
-const pastDate = (v, label) => { if (date(v, label) > today()) throw bad(`${label} can't be in the future.`); return v; };
+export const pastDate = (v, label) => { if (date(v, label) > today()) throw bad(`${label} can't be in the future.`); return v; };
 
 /* ---------- Sessions ---------- */
+const EVENTS = ['tournament', 'women', 'social', 'badminton', 'cricket', 'hike', 'other'];
 function sessionFields(d) {
   const f = {
-    sport: oneOf(d.sport, ['football', 'badminton', 'other'], 'Sport'), title: text(d.title, 'Title', 80),
+    sport: oneOf(d.sport, ['football', 'badminton', 'other'], 'Sport'), event: d.event ? oneOf(d.event, EVENTS, 'Type of event') : null, about: optional(d.about, 'Details', 600), title: text(d.title, 'Title', 80),
     starts_at: dateTime(d.starts_at, 'Start'), ends_at: dateTime(d.ends_at, 'End'), venue: text(d.venue, 'Place', 160), ...placeFields(d),
     pricing: oneOf(d.pricing, ['split', 'fixed'], 'Pricing'), price_cents: price(d.price_cents), pitch_cost_cents: int(d.pitch_cost_cents, 'Pitch cost in cents', 0, 1000000),
     capacity: int(d.capacity, 'Maximum players', 1, 200), min_players: int(d.min_players ?? 1, 'Players needed', 1, 200),
   };
+  if (f.event) f.pricing = 'fixed'; // everyone knows the price of an event when they sign up
   if (f.min_players > f.capacity) throw bad('Players needed can\'t be more than the maximum players.');
   if (f.ends_at <= f.starts_at) throw bad('The end must be after the start.');
   return f;
 }
+const PAYING = `b.session_id = s.id AND b.status = 'confirmed' AND b.free = 0 AND b.attended IS NOT 0`;
+/** How much of a place is still unpaid: what the player owes the club overall, up to the price of the place. */
+const OWING = `MIN(b.price_cents, MAX(0, ${RESERVED('b.person_id')} - ${BALANCE('b.person_id')}))`;
 const SESSION_SQL = `SELECT s.*,
   (SELECT COUNT(*) FROM bookings b WHERE b.session_id = s.id AND b.status = 'confirmed') players,
   (SELECT COUNT(*) FROM bookings b WHERE b.session_id = s.id AND b.status = 'pending' AND b.hold_until > ?1) held,
   (SELECT COALESCE(-SUM(l.amount_cents), 0) FROM ledger l JOIN bookings b ON b.id = l.booking_id WHERE b.session_id = s.id) charged_cents,
-  (SELECT COALESCE(SUM(e.amount_cents), 0) FROM expenses e WHERE e.session_id = s.id) cost_cents
+  (SELECT COALESCE(SUM(e.amount_cents), 0) FROM expenses e WHERE e.session_id = s.id) cost_cents,
+  CASE WHEN s.event IS NOT NULL AND s.status != 'cancelled' THEN (SELECT COALESCE(SUM(b.price_cents), 0) FROM bookings b WHERE ${PAYING}) END expected_cents,
+  CASE WHEN s.event IS NOT NULL AND s.status != 'cancelled' THEN (SELECT COALESCE(SUM(b.price_cents - ${OWING}), 0) FROM bookings b WHERE ${PAYING}) END collected_cents
   FROM sessions s`;
 /** Managers run the teams and the player list; money stays with the admin. */
-const forUser = (ctx, s) => { s.where = whereIs(s); delete s.teams; if (isManager(ctx)) { delete s.charged_cents; delete s.cost_cents; delete s.pitch_cost_cents; } return s; };
+const forUser = (ctx, s) => { s.where = whereIs(s); delete s.teams; if (isManager(ctx)) { delete s.charged_cents; delete s.cost_cents; delete s.pitch_cost_cents; delete s.expected_cents; delete s.collected_cents; } return s; };
 export const listSessions = async (ctx) => json((await all(ctx.env.DB.prepare(`${SESSION_SQL} ORDER BY s.starts_at DESC LIMIT 300`).bind(now()))).map((s) => forUser(ctx, s)));
-const findSession = async (db, sessionId) => {
+export const findSession = async (db, sessionId) => {
   const s = await db.prepare(`${SESSION_SQL} WHERE s.id = ?2`).bind(now(), sessionId).first();
   if (!s) throw new HttpError(404, 'Session not found.');
   return s;
@@ -46,8 +54,8 @@ export async function createSessions(ctx) {
   const weeks = int(data.weeks ?? 1, 'Number of weeks', 1, 26);
   const confirmed = data.confirmed === true ? now() : null;
   const shift = (t, w) => addDays(t.slice(0, 10), w * 7) + t.slice(10);
-  const work = Array.from({ length: weeks }, (_, w) => db.prepare(`INSERT INTO sessions (id, sport, title, starts_at, ends_at, venue, eircode, lat, lng, map_url, pricing, price_cents, pitch_cost_cents, capacity, min_players, confirmed_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    .bind(id(), f.sport, f.title, shift(f.starts_at, w), shift(f.ends_at, w), f.venue, f.eircode, f.lat, f.lng, f.map_url, f.pricing, f.price_cents, f.pitch_cost_cents, f.capacity, f.min_players, confirmed, now()));
+  const work = Array.from({ length: weeks }, (_, w) => db.prepare(`INSERT INTO sessions (event, about, id, sport, title, starts_at, ends_at, venue, eircode, lat, lng, map_url, pricing, price_cents, pitch_cost_cents, capacity, min_players, confirmed_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(f.event, f.about, id(), f.sport, f.title, shift(f.starts_at, w), shift(f.ends_at, w), f.venue, f.eircode, f.lat, f.lng, f.map_url, f.pricing, f.price_cents, f.pitch_cost_cents, f.capacity, f.min_players, confirmed, now()));
   await db.batch([...work, audit(ctx, 'Session added', `${gameNote(f)}, ${euro(f.price_cents)}${weeks > 1 ? `, repeated for ${weeks} weeks` : ''}`)]);
   return json({ created: weeks }, 201);
 }
@@ -56,10 +64,14 @@ export async function getSession(ctx) {
   const db = ctx.env.DB;
   const s = await findSession(db, ctx.id);
   const roster = await all(db.prepare(`SELECT b.id, b.person_id, trim(b.name) name, b.status, b.attended, b.free, b.price_cents, pe.position, pe.rating, pe.phone, pe.is_new, ${BALANCE('pe.id')} balance,
-    (SELECT -l.amount_cents FROM ledger l WHERE l.booking_id = b.id) charged_cents
-    FROM bookings b JOIN people pe ON pe.id = b.person_id WHERE b.session_id = ?1 AND (b.status = 'confirmed' OR (b.status = 'pending' AND b.hold_until > ?2)) ORDER BY b.status, b.created_at`).bind(s.id, now()));
+    (SELECT -l.amount_cents FROM ledger l WHERE l.booking_id = b.id) charged_cents, p.id payment_id, p.amount_cents paid_cents, p.refunded_cents, p.method,
+    CASE WHEN b.free = 0 AND b.status = 'confirmed' AND s.status != 'cancelled' THEN ${OWING} ELSE 0 END owing_cents,
+    -- what can go back if this player leaves, or because the game is cancelled: never more than they paid, less what they owe elsewhere
+    CASE WHEN p.wallet = 1 AND p.status IN ('paid','partly_refunded') THEN MAX(0, MIN(p.amount_cents - p.refunded_cents, ${BALANCE('pe.id')} - ${RESERVED('pe.id')}
+      + CASE WHEN s.status != 'cancelled' AND s.settled_at IS NULL AND b.free = 0 AND b.status = 'confirmed' THEN b.price_cents ELSE 0 END)) ELSE 0 END refundable_cents
+    FROM bookings b JOIN people pe ON pe.id = b.person_id JOIN sessions s ON s.id = b.session_id LEFT JOIN payments p ON p.id = b.payment_id WHERE b.session_id = ?1 AND (b.status = 'confirmed' OR (b.status = 'pending' AND b.hold_until > ?2)) ORDER BY b.status, b.created_at`).bind(s.id, now()));
   const t = teamsFor(s, roster.filter((r) => r.status === 'confirmed').map(({ id: pid, name, position, rating }) => ({ id: pid, name, position, rating })));
-  if (isManager(ctx)) for (const r of roster) for (const k of ['balance', 'charged_cents', 'phone', 'price_cents', 'free']) delete r[k];
+  if (isManager(ctx)) for (const r of roster) for (const k of ['balance', 'charged_cents', 'phone', 'price_cents', 'free', 'payment_id', 'paid_cents', 'refunded_cents', 'method', 'refundable_cents', 'owing_cents']) delete r[k];
   return json({ ...forUser(ctx, s), roster, teams: t.teams, teams_auto: t.auto });
 }
 
@@ -75,8 +87,8 @@ export async function updateSession(ctx) {
   if (old.venue !== f.venue) changes.push(`place ${old.venue} to ${f.venue}`);
   if (old.status !== status) changes.push(`status ${old.status} to ${status}`);
   await db.batch([
-    db.prepare('UPDATE sessions SET sport=?, title=?, starts_at=?, ends_at=?, venue=?, eircode=?, lat=?, lng=?, map_url=?, pricing=?, price_cents=?, pitch_cost_cents=?, capacity=?, min_players=?, status=? WHERE id=?')
-      .bind(f.sport, f.title, f.starts_at, f.ends_at, f.venue, f.eircode, f.lat, f.lng, f.map_url, f.pricing, f.price_cents, f.pitch_cost_cents, f.capacity, f.min_players, status, old.id),
+    db.prepare('UPDATE sessions SET event=?, about=?, sport=?, title=?, starts_at=?, ends_at=?, venue=?, eircode=?, lat=?, lng=?, map_url=?, pricing=?, price_cents=?, pitch_cost_cents=?, capacity=?, min_players=?, status=? WHERE id=?')
+      .bind(f.event, f.about, f.sport, f.title, f.starts_at, f.ends_at, f.venue, f.eircode, f.lat, f.lng, f.map_url, f.pricing, f.price_cents, f.pitch_cost_cents, f.capacity, f.min_players, status, old.id),
     audit(ctx, 'Session changed', `${gameNote(f)}${changes.length ? `: ${changes.join(', ')}` : ''}`),
   ]);
   await watchNumbers(db, old.id);
@@ -94,6 +106,27 @@ export async function confirmSession(ctx) {
     db.prepare('UPDATE sessions SET confirmed_at = ?, pitch_cost_cents = ? WHERE id = ?').bind(yes ? s.confirmed_at || now() : null, pitch, s.id),
     audit(ctx, yes ? 'Game confirmed' : 'Game no longer confirmed', `${gameNote(s)}, ${s.players} ${s.players === 1 ? 'player' : 'players'}`),
   ]);
+  return json({ ok: true });
+}
+
+/** Another day or time. Everyone stays signed up, and the website says where the game moved from. */
+export async function moveSession(ctx) {
+  const { env: { DB: db }, data } = ctx;
+  const s = unsettled(await findSession(db, ctx.id));
+  if (s.status === 'cancelled') throw new HttpError(409, 'This game is cancelled.');
+  const starts = dateTime(data.starts_at, 'Start'), ends = dateTime(data.ends_at, 'End');
+  if (ends <= starts) throw bad('The end must be after the start.');
+  if (starts <= irishNow()) throw bad('Choose a time in the future.');
+  if (starts === s.starts_at && ends === s.ends_at) throw bad('That is when the game already is.');
+  const from = s.moved_from || s.starts_at;
+  const venue = data.venue === undefined ? null : text(data.venue, 'Place', 160);
+  const elsewhere = venue !== null && venue !== s.venue; // the old pin and Eircode belong to the old place
+  await db.batch([
+    db.prepare(`UPDATE sessions SET starts_at = ?1, ends_at = ?2, moved_from = ?3, confirmed_at = ?4, venue = ?5${elsewhere ? ', eircode = NULL, lat = NULL, lng = NULL, map_url = NULL' : ''} WHERE id = ?6`)
+      .bind(starts, ends, from === starts ? null : from, data.confirmed === true ? s.confirmed_at || now() : null, venue ?? s.venue, s.id),
+    audit(ctx, 'Game moved', `${s.title}: ${dmy(s.starts_at)} ${s.starts_at.slice(11)} to ${dmy(starts)} ${starts.slice(11)}`),
+  ]);
+  await watchNumbers(db, s.id);
   return json({ ok: true });
 }
 
@@ -267,7 +300,7 @@ export async function refundPayment(ctx) {
 }
 
 /* ---------- Players ---------- */
-const findPerson = async (db, personId) => {
+export const findPerson = async (db, personId) => {
   const p = await db.prepare('SELECT * FROM people WHERE id = ?').bind(String(personId)).first();
   if (!p) throw new HttpError(404, 'Player not found.');
   return p;
@@ -279,6 +312,7 @@ const PEOPLE_SQL = `SELECT pe.id, trim(pe.name) name, pe.email, pe.phone, pe.pos
   (SELECT COALESCE(SUM(amount_cents - refunded_cents), 0) FROM payments p WHERE p.person_id = pe.id AND p.paid_on IS NOT NULL) spent_cents
   FROM people pe LEFT JOIN memberships m ON m.id = (SELECT id FROM memberships x WHERE x.person_id = pe.id AND x.status = 'active' ORDER BY (x.starts_on <= ?1 AND x.ends_on >= ?1) DESC, x.ends_on DESC LIMIT 1)
   WHERE pe.is_new = 0 OR EXISTS (SELECT 1 FROM bookings b WHERE b.person_id = pe.id AND b.status = 'confirmed') OR EXISTS (SELECT 1 FROM payments p WHERE p.person_id = pe.id AND p.paid_on IS NOT NULL)
+    OR EXISTS (SELECT 1 FROM poll_answers a WHERE a.person_id = pe.id)
   ORDER BY pe.name COLLATE NOCASE`;
 export async function listPeople(ctx) {
   let rows = await all(ctx.env.DB.prepare(PEOPLE_SQL).bind(today()));
@@ -287,7 +321,7 @@ export async function listPeople(ctx) {
 }
 export async function getPerson({ env, id: personId }) {
   const p = await findPerson(env.DB, personId);
-  return json({ ...p, ledger: await all(env.DB.prepare('SELECT amount_cents, kind, note, on_date FROM ledger WHERE person_id = ? ORDER BY on_date DESC, created_at DESC LIMIT 200').bind(p.id)) });
+  return json({ ...p, ledger: await all(env.DB.prepare('SELECT amount_cents, kind, note, on_date FROM ledger WHERE person_id = ? ORDER BY on_date DESC, created_at DESC LIMIT 200').bind(p.id)), ...(await historyOf(env.DB, p.id)) });
 }
 export async function addPerson(ctx) {
   const { env: { DB: db }, data } = ctx;
@@ -352,63 +386,13 @@ export async function mergePeople(ctx) {
   if (from.id === into.id) throw bad('Choose a different player.');
   await db.batch([
     ...['bookings', 'payments', 'ledger', 'memberships', 'orders', 'notifications'].map((t) => db.prepare(`UPDATE ${t} SET person_id = ? WHERE person_id = ?`).bind(into.id, from.id)),
+    // When both answered the same date, the kept player's answer stands.
+    db.prepare('UPDATE OR IGNORE poll_answers SET person_id = ? WHERE person_id = ?').bind(into.id, from.id),
+    db.prepare('DELETE FROM poll_answers WHERE person_id = ?').bind(from.id),
     db.prepare('DELETE FROM people WHERE id = ?').bind(from.id),
     db.prepare(`UPDATE people SET email = COALESCE(email, ?), phone = COALESCE(phone, ?), position = CASE position WHEN 'ANY' THEN ? ELSE position END, position_chosen = MAX(position_chosen, ?), member_flag = MAX(member_flag, ?) WHERE id = ?`).bind(from.email, from.phone, from.position, from.position_chosen, from.member_flag, into.id),
     audit(ctx, 'Players merged', `${from.name.trim()} into ${into.name.trim()}`),
   ]);
-  return json({ ok: true });
-}
-
-/** Add a member who paid by cash or bank, or an existing Wix member with their original start date. */
-export async function addMembership(ctx) {
-  const { env: { DB: db }, data } = ctx;
-  const plan = await db.prepare('SELECT * FROM plans WHERE id = ?').bind(text(data.plan_id, 'Plan')).first();
-  if (!plan) throw bad('Plan is not valid.');
-  const from = pastDate(data.starts_on, 'Start date');
-  const method = oneOf(data.method, MANUAL, 'Method');
-  const amount = int(data.amount_cents, 'Amount in cents', 1, 100000);
-  if (addYear(from) <= today()) throw bad('That membership would already have ended.');
-  const person = data.person_id ? await findPerson(db, data.person_id) : (await findOrCreatePerson(db, { name: text(data.name, 'Name', 80), email: data.email ? email(data.email) : null, phone: optional(data.phone, 'Phone', 30) })).person;
-  const [start, end] = await nextTerm(db, person.id, from);
-  const paymentId = id();
-  await db.batch([
-    insertPayment(db, { id: paymentId, personId: person.id, name: person.name.trim(), kind: 'membership', description: `${plan.name} (12 months)`, amount, status: 'paid', method, paidOn: from }),
-    db.prepare(`INSERT INTO memberships VALUES (?, ?, ?, ?, 'active', ?, ?, ?)`).bind(id(), person.id, plan.id, paymentId, start, end, now()),
-    audit(ctx, 'Member added', `${person.name.trim()}, ${plan.name}, ${dmy(start)} to ${dmy(end)}, ${euro(amount)} ${method}`),
-  ]);
-  return json({ starts_on: start, ends_on: end }, 201);
-}
-
-/* ---------- Jerseys ---------- */
-export const listOrders = async ({ env }) => json(await all(env.DB.prepare(`SELECT o.*, trim(pe.name) name, pe.phone, pe.email, p.amount_cents, p.paid_on, pr.name product FROM orders o JOIN people pe ON pe.id = o.person_id JOIN payments p ON p.id = o.payment_id JOIN products pr ON pr.id = o.product_id
-  WHERE o.status != 'pending' AND p.paid_on IS NOT NULL ORDER BY o.created_at DESC LIMIT 300`)));
-export async function updateOrder(ctx) {
-  const db = ctx.env.DB;
-  const status = oneOf(ctx.data.status, ['ordered', 'ready', 'delivered'], 'Status');
-  const o = await db.prepare(`SELECT o.*, pe.name FROM orders o JOIN people pe ON pe.id = o.person_id WHERE o.id = ? AND o.status IN ('ordered','ready','delivered')`).bind(ctx.id).first();
-  if (!o) throw new HttpError(404, 'Order not found.');
-  await db.batch([db.prepare('UPDATE orders SET status = ? WHERE id = ?').bind(status, o.id), audit(ctx, 'Jersey order', `${o.name.trim()}, size ${o.size}: ${status}`)]);
-  return json({ ok: true });
-}
-
-/* ---------- Expenses ---------- */
-export const listExpenses = async ({ env }) => json(await all(env.DB.prepare(`SELECT e.*, s.title session_title, s.starts_at session_starts FROM expenses e LEFT JOIN sessions s ON s.id = e.session_id ORDER BY spent_on DESC, e.created_at DESC LIMIT 300`)));
-export async function addExpense(ctx) {
-  const { env, data } = ctx;
-  const e = { on: pastDate(data.spent_on, 'Date'), category: text(data.category, 'Category', 40), description: text(data.description, 'Description', 160), amount: int(data.amount_cents, 'Amount in cents', 1, 10000000) };
-  if (data.session_id) await findSession(env.DB, data.session_id);
-  await env.DB.batch([
-    env.DB.prepare('INSERT INTO expenses VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id(), e.on, e.category, e.description, e.amount, data.session_id || null, now()),
-    audit(ctx, 'Expense added', `${e.category}, ${e.description}, ${euro(e.amount)}`),
-  ]);
-  return json({ ok: true }, 201);
-}
-export async function deleteExpense(ctx) {
-  const { env, id: expenseId } = ctx;
-  const e = await env.DB.prepare('SELECT * FROM expenses WHERE id = ?').bind(expenseId).first();
-  if (!e) throw new HttpError(404, 'Expense not found.');
-  if (e.id.startsWith('pitch-')) throw new HttpError(409, 'This cost came from charging a game. Undo the charge on that session instead.');
-  await env.DB.batch([env.DB.prepare('DELETE FROM expenses WHERE id = ?').bind(expenseId), audit(ctx, 'Expense deleted', `${e.category}, ${e.description}, ${euro(e.amount_cents)}`)]);
   return json({ ok: true });
 }
 
@@ -512,6 +496,17 @@ export async function exportCsv({ env, url, id: what }) {
   } else if (what === 'people') {
     rows = (await all(env.DB.prepare(PEOPLE_SQL).bind(today())))
       .map((p) => ({ Name: p.name, 'Balance (EUR)': p.balance / 100, Position: p.position, Rating: p.rating, Member: p.member ? 'yes' : 'no', Email: p.email, Phone: p.phone, Plan: p.plan_id, 'Member until': p.ends_on, Games: p.games, 'Last played': p.last_played, 'Total paid (EUR)': p.spent_cents / 100 }));
+  } else if (what === 'games') {
+    rows = await exportGames({ env, url });
+  } else if (what === 'costs') {
+    rows = (await all(env.DB.prepare('SELECT * FROM expenses ORDER BY spent_on DESC, created_at DESC')))
+      .map((e) => ({ Date: e.spent_on, Category: e.category, Description: e.description, 'Paid to': e.paid_to, 'Paid by': e.paid_by, Method: e.method, 'Amount (EUR)': e.amount_cents / 100, Status: e.to_pay ? 'still to pay' : 'paid' }));
+  } else if (what === 'memberships') {
+    rows = (await all(env.DB.prepare(`SELECT trim(pe.name) name, pe.email, pl.name plan, m.starts_on, m.ends_on, m.status, p.amount_cents, p.method FROM memberships m JOIN people pe ON pe.id = m.person_id JOIN plans pl ON pl.id = m.plan_id LEFT JOIN payments p ON p.id = m.payment_id WHERE m.status != 'pending' AND m.starts_on IS NOT NULL ORDER BY m.ends_on DESC`)))
+      .map((m) => ({ Name: m.name, Email: m.email, Plan: m.plan, From: m.starts_on, Until: m.ends_on, Status: m.status, 'Paid (EUR)': m.amount_cents === null ? '' : m.amount_cents / 100, Method: m.method }));
+  } else if (what === 'jerseys') {
+    rows = (await all(env.DB.prepare(`SELECT trim(pe.name) name, o.size, o.print_name, o.print_number, o.status, p.amount_cents, p.refunded_cents, p.method, p.paid_on FROM orders o JOIN people pe ON pe.id = o.person_id JOIN payments p ON p.id = o.payment_id WHERE p.paid_on IS NOT NULL ORDER BY o.created_at DESC`)))
+      .map((o) => ({ Date: o.paid_on, Name: o.name, Size: o.size, 'Name on back': o.print_name, Number: o.print_number, Status: o.status, 'Paid (EUR)': o.amount_cents / 100, 'Refunded (EUR)': o.refunded_cents / 100, Method: o.method }));
   } else if (what === 'participation') {
     rows = (await all(env.DB.prepare(`SELECT s.starts_at, s.title, s.sport, s.venue, trim(b.name) name, b.attended, b.free, (SELECT -l.amount_cents FROM ledger l WHERE l.booking_id = b.id) cents FROM bookings b JOIN sessions s ON s.id = b.session_id WHERE b.status = 'confirmed' ORDER BY s.starts_at DESC, b.created_at`)))
       .map((b) => ({ Date: b.starts_at.slice(0, 10), Session: b.title, Sport: b.sport, Venue: b.venue, Player: b.name, Attended: b.attended === null ? '' : b.attended ? 'yes' : 'no', 'Charged (EUR)': b.cents === null ? '' : b.cents / 100 }));

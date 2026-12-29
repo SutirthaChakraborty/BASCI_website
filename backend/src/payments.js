@@ -198,7 +198,7 @@ export async function charge(db, s, terms) {
   const note = gameNote(s);
   const on = s.starts_at.slice(0, 10);
   const work = list.filter((r) => r.cents > 0).map((r) => ledgerRow(db, { personId: r.person_id, amount: -r.cents, kind: 'game', bookingId: r.booking_id, note, on }));
-  if (terms.pitch > 0) work.push(db.prepare(`INSERT INTO expenses VALUES (?, ?, 'Pitch hire', ?, ?, ?, ?)`).bind(`pitch-${s.id}`, on, note, terms.pitch, s.id, now()));
+  if (terms.pitch > 0) work.push(db.prepare(`INSERT INTO expenses (id, spent_on, category, description, amount_cents, session_id, paid_to, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(`pitch-${s.id}`, on, s.event ? 'Events' : 'Pitch hire', note, terms.pitch, s.id, s.venue === 'Not recorded' ? null : s.venue, now()));
   work.push(db.prepare('UPDATE sessions SET settled_at = ?, pitch_cost_cents = ? WHERE id = ?').bind(now(), terms.pitch, s.id));
   // Each booking can be charged only once and the whole batch succeeds or fails together.
   try { await db.batch(work); } catch (e) { if (/UNIQUE/.test(e.message)) throw new HttpError(409, 'This game has already been charged.'); throw e; }

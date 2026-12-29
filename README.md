@@ -115,6 +115,8 @@ npm test                                     # end-to-end tests
 ```
 
 - A game starts by collecting players, who register and pay. The admin gets an alert when there are enough, books the pitch and confirms the game. One that is never confirmed is called off at its start time, and what players paid stays on their balance.
+- Club Admin → Games holds the weekly games, events (tournaments, socials and so on) and the game log. Money holds payments, costs, memberships, jerseys and reports. Settings holds prices, plans and rules.
+- `admin.html` (posters and formations) uses the same sign-in as Club Admin.
 - To publish: `npx wrangler d1 migrations apply DB --remote` when there is a new file in `backend/migrations/`, then `npx wrangler deploy`. `npm run password` sends the admin password in `.dev.vars` to the live site.
 - The admin password is in `backend/.dev.vars`. Never commit that file. Managers get their own code from Settings in Club Admin.
 - Without SumUp keys, payments use a practice checkout that only works on localhost.

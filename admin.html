@@ -24,7 +24,7 @@
             <h1 class="admin-login__title">BASCI Staff Dashboard</h1>
             <p class="admin-login__subtitle">Poster generator &amp; formation builder for club admins and coaches.</p>
             <form id="adminLoginForm" class="admin-login__form">
-                <input type="password" id="adminPasswordInput" class="admin-login__input" placeholder="Enter staff password" autocomplete="off" required>
+                <input type="password" id="adminPasswordInput" class="admin-login__input" placeholder="Same password as Club Admin" aria-label="Password" autocomplete="current-password" required>
                 <button type="submit" class="btn btn--primary btn--block">Enter Dashboard</button>
                 <p class="admin-login__error" id="adminLoginError"></p>
             </form>
@@ -45,6 +45,7 @@
                 <button type="button" class="admin-tabs__btn" data-tab="settings" role="tab">⚙️ Settings</button>
             </nav>
             <div class="admin-header__actions">
+                <a href="club-admin.html" class="admin-header__link">Club Admin</a>
                 <a href="index.html" class="admin-header__link">View site</a>
                 <button type="button" class="admin-header__logout" id="adminLogoutBtn">Log out</button>
             </div>
@@ -308,7 +309,7 @@
                     <h2 class="admin-card__title">Gemini API Settings</h2>
                     <p class="admin-warning">
                         Your API key is stored only in this browser (localStorage) - it is never saved to the
-                        website's source code or any server. Because this is a static site with no backend, any
+                        website's source code or any server. Any
                         key used here is visible in your browser's network/devtools while you use this page.
                         Keep this dashboard's URL and password private, and rotate your key periodically from
                         <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Google AI Studio</a>.
