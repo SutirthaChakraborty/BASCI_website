@@ -1,0 +1,14 @@
+{
+  "name": "basci",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  // Copies only the public website files into dist/, so secrets and backend code are never served.
+  "build": { "command": "node scripts/build.mjs", "watch_dir": ["../css", "../js", "../pages"] },
+  // Re-check unfinished payments every 10 minutes, in case a notice from SumUp never arrives.
+  "triggers": { "crons": ["*/10 * * * *"] },
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/api/*", "/demo-checkout"] },
+  "d1_databases": [
+    // The live database is kept in the EU. The preview id keeps local work on its own database on this computer.
+    { "binding": "DB", "database_name": "basci", "database_id": "98e63e8e-22a5-4017-b1dd-82988b0f277a", "preview_database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ]
+}

@@ -1,0 +1,8 @@
+# Copy to .dev.vars (never commit that file). `npm run setup` does this for you.
+ADMIN_PASSWORD=
+SESSION_SECRET=
+# Practice checkout, no SumUp needed. Only works on localhost.
+DEMO_PAYMENTS=1
+# From SumUp's developer settings. When the key is set, it replaces the practice checkout.
+SUMUP_API_KEY=
+SUMUP_MERCHANT_CODE=

@@ -1,0 +1,12 @@
+{
+  "name": "basci-backend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "password": "node scripts/password.mjs",
+    "dev": "wrangler dev --port 8787",
+    "test": "node --test test/api.test.mjs"
+  },
+  "devDependencies": { "wrangler": "4.177.0" }
+}

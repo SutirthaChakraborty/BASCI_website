@@ -10,3 +10,10 @@
 # Python server artifacts (if any)
 __pycache__/
 *.pyc
+
+# Backend: local only
+backend/node_modules/
+backend/dist/
+backend/.wrangler/
+backend/.dev.vars
+backend/private/

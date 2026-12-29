@@ -1,0 +1,145 @@
+/* Play, membership, jersey and payment pages.  */
+.club-wrap { max-width: 980px; margin: 0 auto; padding: clamp(2.5rem, 6vw, 4.5rem) clamp(1rem, 4vw, 2rem) clamp(4rem, 9vw, 7rem); color: var(--ink); }
+.club-wrap :is(h1, h2, h3, h4) { color: inherit; line-height: 1.1; margin: 0; }
+.club-wrap p { margin: 0; }
+.club-notice, .my-card, .ticket, .club-empty, .club-form { border-radius: 10px; background: #fff; }
+.club-notice { background: #f3fbc6; padding: 14px 18px; margin-bottom: 24px !important; font-weight: 600; }
+.club-link { font: inherit; font-size: 1rem; background: none; border: 0; padding: 0 4px; min-height: 44px; color: var(--turf); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; font-weight: 600; }
+.club-link:hover { color: var(--tango); }
+.club-wrap :is(button, a, summary, input, select):focus-visible, .club-dialog :is(button, input, select):focus-visible { outline: 3px solid var(--focus, var(--blue)); outline-offset: 3px; }
+.club-hint { max-width: 62ch; margin-bottom: 24px !important; }
+
+/* Player card */
+.my-card { background: var(--ink); color: var(--chalk); --act: var(--volt); --act-fg: var(--ink); padding: clamp(18px, 3vw, 28px); margin-bottom: 32px; display: grid; gap: 18px; }
+.my-card__ask { display: grid; gap: 10px; padding: 16px; background: rgba(242,246,243,.1); border-radius: 6px; }
+.my-card__ask h3 { font-size: 1.5rem; }
+.my-card__top { display: flex; justify-content: space-between; align-items: end; gap: 16px 32px; flex-wrap: wrap; }
+.my-card h2 { font-size: clamp(2rem, 5vw, 3rem); }
+.my-card__balance { display: grid; }
+.my-card__balance strong { font: 850 clamp(2.75rem, 7vw, 4rem)/.95 var(--font-primary); font-stretch: var(--narrow); }
+.my-card__balance.is-owed strong { color: #ffb49b; }
+.my-card .club-link { color: var(--volt); }
+.my-card__pay, .my-card__row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.my-card__row { justify-content: space-between; }
+.my-card__row .club-link { color: inherit; }
+.my-card__other { display: flex; gap: 8px; }
+.my-card :is(input, select) { font: inherit; min-height: 44px; border: 1px solid #7d8a83; border-radius: 6px; padding: 6px 12px; background: #fff; color: var(--ink); }
+.my-card__other input { width: 112px; }
+.my-card summary, .ticket summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; align-items: center; gap: 8px; }
+.my-card summary::before, .ticket summary::before { content: "+"; font: 800 1.4rem/1 var(--font-primary); }
+.my-card [open] > summary::before, .ticket [open] > summary::before { content: "–"; }
+.my-ledger { list-style: none; margin: 0; padding: 4px 16px; background: #fff; color: var(--ink); border-radius: 6px; max-height: 340px; overflow-y: auto; }
+.my-ledger li { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid #d5dcd6; }
+.my-ledger li:last-child { border: 0; }
+.my-ledger small { display: block; color: #4a5568; }
+.my-ledger strong { white-space: nowrap; color: #0a5a31; font-variant-numeric: tabular-nums; } .my-ledger .is-out { color: inherit; }
+
+/* Match tickets */
+#sessions { display: grid; gap: 24px; }
+.ticket { display: grid; grid-template-columns: 112px 1fr minmax(170px, auto); overflow: hidden; }
+.ticket__date { display: grid; place-content: center; justify-items: center; background: var(--ink); color: var(--volt); font: 700 1.0625rem/1.15 var(--font-primary); padding: 12px; }
+.ticket__date strong { font-size: 3.75rem; font-weight: 850; font-stretch: var(--narrow); line-height: .95; font-variant-numeric: tabular-nums; }
+.ticket__body { padding: 20px 22px; min-width: 0; }
+.ticket__body h3 { font-size: 1.625rem; margin-bottom: 4px; }
+.ticket__body p { overflow-wrap: anywhere; }
+.ticket__count { font-weight: 600; }
+.ticket__buy { display: grid; gap: 6px; align-content: center; justify-items: center; text-align: center; padding: 18px 20px; border-left: 1px solid var(--rule); }
+.ticket__buy > strong { font: 800 1.625rem/1.1 var(--font-primary); }
+.ticket__in { background: var(--turf); color: #fff; border-radius: 6px; padding: 9px 20px; font: 800 1.2rem/1.3 var(--font-primary); }
+.ticket__closed { font-weight: 700; }
+.ticket__teams { grid-column: 1 / -1; border-top: 1px solid var(--rule); padding: 20px; }
+.ticket__teams > h4 { font-size: 1.375rem; margin-bottom: 12px; }
+.spots { display: flex; flex-wrap: wrap; gap: 5px; margin: 14px 0 8px; }
+.spots i { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid #7d8a83; background: #fff; }
+.spots .is-in { background: var(--turf); border-color: var(--turf); } .spots .is-paying { background: var(--volt); }
+.club-players { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.club-players li { background: #e2eee2; border-radius: 4px; padding: 4px 12px; font-weight: 600; }
+
+/* Forms */
+.club-empty { display: grid; gap: 16px; justify-items: center; text-align: center; padding: clamp(28px, 6vw, 56px) 24px; }
+.club-empty :is(h1, h3) { font-size: clamp(1.75rem, 5vw, 2.75rem); }
+.club-empty .btn-row { justify-content: center; margin-top: 8px; }
+.club-dialog { border: 0; border-radius: 10px; padding: 0; margin: auto; width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); background: #fff; color: var(--ink); }
+.club-dialog::backdrop { background: rgba(4, 11, 8, .8); }
+.club-form { display: grid; gap: 18px; padding: clamp(20px, 4vw, 32px); color: var(--ink); }
+.club-form fieldset { display: grid; gap: 14px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.club-form[hidden], .club-form fieldset[hidden] { display: none; }
+.club-form h2 { margin: 0; font-size: 1.875rem; line-height: 1.1; color: inherit; }
+.club-form p { margin: 0; }
+.club-form label:not(.club-check, .club-plan, .club-size) { display: grid; gap: 6px; font-weight: 700; }
+.club-form :is(input:not([type=checkbox], [type=radio]), select) { font: inherit; font-weight: 500; font-size: 1.0625rem; min-height: 52px; padding: 8px 14px; border: 1px solid #7d8a83; border-radius: 6px; width: 100%; background: #fff; color: inherit; }
+.club-check { display: flex; gap: 12px; align-items: center; min-height: 44px; }
+.club-check input { width: 24px; height: 24px; accent-color: #0f6b3a; flex: none; }
+.club-form__error { color: #a61e14; font-weight: 700; }
+.club-form__error:empty { display: none; }
+.club-form__actions { display: flex; gap: 14px; flex-wrap: wrap; }
+.club-form__actions .btn--primary { flex: 1; }
+.club-plan { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 14px; align-items: center; border: 1px solid #7d8a83; border-radius: 6px; padding: 16px; cursor: pointer; }
+.club-plan:has(:checked) { background: var(--ink); border-color: var(--ink); color: var(--chalk); }
+.club-plan:focus-within, .club-size:focus-within { outline: 3px solid var(--focus, var(--blue)); outline-offset: 3px; }
+.club-plan input { width: 24px; height: 24px; accent-color: #0f6b3a; }
+.club-plan :is(.club-plan__name, .club-plan__price) { font: 800 1.375rem/1.2 var(--font-primary); }
+.club-plan__text { grid-column: 2 / -1; }
+.club-sizes { display: flex !important; flex-wrap: wrap; gap: 10px !important; }
+.club-sizes legend { font-weight: 700; margin-bottom: 8px; padding: 0; }
+.club-size { position: relative; min-width: 60px; }
+.club-size input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.club-size span { display: grid; place-items: center; min-height: 50px; padding: 4px 14px; border: 1px solid #7d8a83; border-radius: 6px; font: 800 1.25rem/1 var(--font-primary); }
+.club-size :checked + span { background: var(--ink); border-color: var(--ink); color: var(--volt); }
+.club-two { display: grid; grid-template-columns: 1fr 120px; gap: 14px; }
+.jersey { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: clamp(24px, 5vw, 56px); align-items: start; }
+.jersey__art { background: var(--night); border-radius: 10px; padding: 24px; position: sticky; top: 110px; }
+.jersey__art svg { width: 100%; display: block; }
+.jersey__art text { font-family: var(--font-primary); font-weight: 800; }
+
+/* Team pitches (also used in Club Admin) */
+.pitches { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+.pitch { border-radius: 10px; overflow: hidden; background: #0f6b3a; min-width: 0; }
+.pitch header { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 14px; background: #0d1f17; color: #f2f6f3; }
+.pitch header > small { white-space: nowrap; } .pitch { display: flex; flex-direction: column; } .pitch__field { flex: 1; }
+.pitch h4 { margin: 0; font-size: 1.125rem; }
+.pitch__field { display: grid; grid-template-rows: repeat(4, minmax(84px, auto)); padding: 8px 4px; background:
+    radial-gradient(circle at 50% 0, transparent 52px, rgba(255,255,255,.55) 53px 55px, transparent 56px),
+    linear-gradient(rgba(255,255,255,.55), rgba(255,255,255,.55)) 50% 100% / 46% 2px no-repeat,
+    repeating-linear-gradient(#0f6b3a 0 44px, #127541 44px 88px); }
+.pitch__row { display: flex; justify-content: space-evenly; align-items: center; flex-wrap: wrap; gap: 4px; list-style: none; margin: 0; padding: 0; }
+.shirt { display: grid; justify-items: center; gap: 1px; width: 98px; padding: 4px 2px; background: none; border: 2px solid transparent; border-radius: 10px; color: #fff; font: 700 13px/1.2 var(--font-secondary, system-ui); text-align: center; white-space: normal; min-height: 0; }
+.shirt svg { width: 42px; height: auto; } .shirt span { max-width: 100%; overflow-wrap: anywhere; }
+button.shirt { cursor: pointer; } button.shirt:hover { background: rgba(255,255,255,.16); border-color: transparent; }
+button.shirt[aria-pressed=true] { border-color: #d9f23c; background: rgba(0,0,0,.3); }
+
+.confetti { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 999; }
+.confetti i { position: absolute; top: -20px; width: 11px; height: 16px; animation: confetti 2.6s cubic-bezier(.3, .2, .6, 1) both; }
+@keyframes confetti { to { transform: translate(var(--x), 105vh) rotate(760deg); } }
+@media (max-width: 760px) {
+    .ticket { grid-template-columns: 84px 1fr; }
+    .ticket__date strong { font-size: 2.25rem; }
+    .ticket__body { padding: 16px; }
+    .ticket__buy { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--rule); }
+    .ticket__buy .btn { width: 100%; }
+    .ticket__teams { padding: 14px; }
+    .jersey { grid-template-columns: minmax(0, 1fr); }
+    .jersey__art { position: static; padding: 14px 18%; }
+}
+
+/* Where a game is */
+.ticket__place { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-top: 4px; } .ticket__place > div { flex-basis: 100%; } .ticket__place > span { font-weight: 600; }
+.club-map { width: 100%; height: 240px; border: 0; border-radius: 6px; margin-top: 8px; }
+
+/* Privacy policy */
+.policy { max-width: 68ch; display: grid; gap: 14px; line-height: 1.65; }
+.policy h2 { font-size: clamp(1.625rem, 4vw, 2rem); margin-top: 28px; } .policy h3 { font-size: 1.25rem; margin: 8px 0 -8px; }
+.policy ul { margin: 0; padding-left: 1.25em; display: grid; gap: 8px; list-style: disc; } .policy li { overflow-wrap: anywhere; }
+.policy a { color: var(--turf); text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
+.policy em { font-style: normal; color: #4a5568; } .policy__date { color: #4a5568; }
+
+/* Whose account the booking page is showing */
+.club-who { max-width: none; margin-bottom: 24px; padding: 14px 18px; background: #dfeae3; border-radius: 6px; }
+.ticket.is-chosen { outline: 3px solid var(--turf); outline-offset: 3px; }
+#me:not(:empty) { margin-top: 32px; }
+/* Collecting players, then game on */
+.stage { margin-top: 12px; } .stage p { margin: 0; }
+.stage--on strong { background: var(--turf); color: #fff; border-radius: 5px; padding: 3px 10px; margin-right: 4px; }
+.stage__bar { height: 10px; margin-top: 8px; border-radius: 5px; background: var(--rule); overflow: hidden; }
+.stage__bar i { display: block; height: 100%; border-radius: 5px; background: var(--turf); transition: width .6s cubic-bezier(.2, .8, .3, 1); }
+.my-card__off { border-left: 4px solid var(--tango); padding: 8px 14px; margin-bottom: 14px; font-weight: 600; }

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Club Admin - BASCI</title>
+    <link rel="icon" type="image/png" href="assets/images/logo.png">
+    <link rel="stylesheet" href="css/club.css">
+    <link rel="stylesheet" href="css/club-admin.css">
+</head>
+<body>
+    <main class="login" id="login" hidden>
+        <form id="loginForm">
+            <img src="assets/images/logo.png" alt="" width="72" height="72">
+            <h1>BASCI Club Admin</h1>
+            <label>Password or manager code <input type="password" name="password" autocomplete="current-password" required></label>
+            <p class="error" id="loginError" role="alert"></p>
+            <button class="primary">Sign in</button>
+            <a href="index.html">Back to the website</a>
+        </form>
+    </main>
+    <div id="app" hidden>
+        <header class="top">
+            <strong><img src="assets/images/logo.png" alt="" width="32" height="32"> Club Admin</strong>
+            <nav id="tabs" aria-label="Admin sections"></nav>
+            <span class="top__links"><span id="who" class="muted"></span><button type="button" id="alerts">Alerts</button><a href="admin.html">Posters</a><a href="index.html">Website</a><button type="button" id="logout">Sign out</button></span>
+        </header>
+        <main id="view" tabindex="-1"></main>
+    </div>
+    <dialog id="dialog"></dialog>
+    <p id="toast" role="status"></p>
+    <div id="tip" hidden></div>
+    <script src="js/club/core.js"></script>
+    <script src="js/club/charts.js"></script>
+    <script src="js/club/admin.js"></script>
+</body>
+</html>

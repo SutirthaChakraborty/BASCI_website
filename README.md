@@ -1,75 +1,65 @@
 # BASCI - Bengal Amateur Sports Club of Ireland
 
-A modern, responsive website for the Bengal Amateur Sports Club of Ireland (BASCI), featuring soccer-themed design with smooth animations, video sections, and mobile-first responsive layout.
+The website of BASCI, a sports club in Dublin for players from anywhere: weekly football, tournaments, badminton, cricket and social nights.
 
 ![BASCI Logo](assets/images/logo.png)
 
-## 🌟 Features
+## 🌟 What changes by itself
 
-- **Modern Design**: Clean, professional look with soccer-themed aesthetics
-- **Fully Responsive**: Mobile-first approach with breakpoints at 640px, 768px, 1024px, and 1280px
-- **Smooth Animations**: CSS animations with IntersectionObserver for scroll-triggered effects
-- **Video Backgrounds**: Hero sections with looping video backgrounds
-- **Interactive Components**: Sliders, modals, FAQ accordions, and form validation
-- **Optimized Performance**: Lazy loading, efficient animations, and minimal dependencies
+The homepage follows the date in Dublin (`js/today.js`), so it is different every day:
+
+- the opening photo and headline (`js/hero.js`), and a countdown to the next bookable game
+- "Take your spot": the next Wednesday and Saturday, with a shirt on the pitch for every place (`js/home.js`)
+- which "More than football" door stands open, the penalty of the day and the closing picture
+- the calendar, which opens on today and moves dates from "coming up" to "most recent" (`js/calendar.js`)
+
+Add `?date=2027-01-02` to the homepage or events page address to see another day.
+
+Movement shared by every page:
+
+- `js/intro.js` is the page loader: the club crest is drawn, the tiger lands and the motto runs in. The full version plays on the first page of a visit and when the homepage is reloaded; other pages get a short one. Add `?intro` to an address to watch it again. Any key, click or scroll skips it.
+- `js/motion.js` has the ball in the header and the pitch-side boards, whose Pause button stops everything that moves by itself.
+- Visitors who ask their device for less movement get none of it.
+
+Where things are kept:
+
+- **Games to book** come from Club Admin.
+- **The weekly sessions and their usual places** are in `CLUB_WEEK` in `js/events-data.js`. A game opened in Club Admin replaces the plain entry on that day.
+- **Tournaments, hikes, meet-ups and other big days** are one line each in `CLUB_EVENTS`, in the same file.
 
 ## 📁 Project Structure
 
 ```
-lottery/
-├── index.html                 # Homepage
-├── README.md                  # Documentation
-├── assets/
-│   ├── images/
-│   │   ├── logo.png          # Club logo
-│   │   ├── Indrajit-president.png
-│   │   ├── Joy General Secretary.png
-│   │   ├── Malay-chairman.png
-│   │   └── Niladri Treasurer.png
-│   └── videos/
-│       ├── 12500592_3840_2160_30fps.mp4
-│       ├── 5363620_Soccer_Sports_3840x2160.mp4
-│       ├── 3252906_Field_Football_1280x720.mp4
-│       ├── 5548215_Soccer Field_Football Field_1920x1080.mp4
-│       └── 4682579_Soccer_Sports_1920x1080.mp4
-├── css/
-│   ├── main.css              # Master stylesheet (imports all others)
-│   ├── variables.css         # CSS custom properties (colors, fonts, spacing)
-│   ├── base.css              # CSS reset and typography
-│   ├── components.css        # Reusable components (buttons, cards, etc.)
-│   ├── layout.css            # Header, footer, grid systems
-│   └── animations.css        # Keyframe animations and transitions
-├── js/
-│   ├── main.js               # Core JavaScript modules
-│   └── slider.js             # Carousel/slider component
-├── pages/
-│   ├── about.html            # About page
-│   ├── team.html             # Team members page
-│   ├── events.html           # Events and tournaments
-│   ├── gallery.html          # Photo and video gallery
-│   └── contact.html          # Contact form and info
-├── components/               # Reusable HTML components (future use)
-└── old-website-content/      # Original content for reference
+index.html            Homepage
+pages/                About, team, play, events, gallery, contact, join, jersey, payment, privacy
+club-admin.html       Club Admin (games, players, payments, teams)
+admin.html            Poster and formation tools
+css/main.css          Imports the shared styles; home.css, tournament.css, club.css and admin.css are page-specific
+js/                   Page scripts; js/club/ is booking, payments and Club Admin
+assets/images/film/   Match photos. *-bg and *-fg are the two layers of an opening photo: hall and cut-out player
+assets/video/         The match-day film and the five penalties, without sound or location data
+backend/              Booking service (Cloudflare Worker)
 ```
 
 ## 🎨 Design System
 
 ### Colors
 
-| Name | Value | Usage |
+Defined in `css/variables.css`, taken from the club's own match photos.
+
+| Token | Value | Used for |
 |------|-------|-------|
-| Primary (Green) | `#1a5f2a` | Main brand color, headers, buttons |
-| Primary Dark | `#0d3015` | Hover states, gradients |
-| Primary Light | `#2d8f42` | Accents, highlights |
-| Secondary (Gold) | `#d4a012` | Badges, accents, CTAs |
-| Accent (Red) | `#e74c3c` | Alerts, important elements |
-| Success | `#27ae60` | Success messages |
+| `--night` | `#08160f` | Dark sections |
+| `--ink` | `#0d1f17` | Text and buttons on light |
+| `--chalk` | `#f2f6f3` | Light sections, text on dark |
+| `--volt` | `#d9f23c` | The match ball: main buttons on dark, live numbers |
+| `--turf` | `#0f6b3a` | Links, weekly football |
+| `--tango` | `#d23a12` | Tournaments |
+| `--blue` | `#3b57d6` | Badminton, keyboard focus on light |
 
 ### Typography
 
-- **Headings**: Oswald (bold, condensed)
-- **Body**: Poppins (clean, readable)
-- **Accent**: Montserrat (modern, versatile)
+One typeface, Archivo: stretched wide for headlines, normal for text, narrow for scoreboard numbers.
 
 ### Breakpoints
 
@@ -113,6 +103,24 @@ No build tools required! This is a pure HTML/CSS/JavaScript project.
    - Right-click `index.html` → "Open with Live Server"
 
 3. Navigate to `http://localhost:8000` (or the port shown)
+
+## 💳 Club system (booking, payments, teams)
+
+`backend/` is a Cloudflare Worker with a D1 database. It serves this website and its `/api`. On plain static hosting (such as GitHub Pages) the pages still work, but link to WhatsApp and the club's SumUp pages instead of booking online.
+
+```bash
+cd backend && npm install && npm run setup   # first time: creates .dev.vars and the local database
+npm run dev                                  # http://localhost:8787, admin at /club-admin.html
+npm test                                     # end-to-end tests
+```
+
+- A game starts by collecting players, who register and pay. The admin gets an alert when there are enough, books the pitch and confirms the game. One that is never confirmed is called off at its start time, and what players paid stays on their balance.
+- To publish: `npx wrangler d1 migrations apply DB --remote` when there is a new file in `backend/migrations/`, then `npx wrangler deploy`. `npm run password` sends the admin password in `.dev.vars` to the live site.
+- The admin password is in `backend/.dev.vars`. Never commit that file. Managers get their own code from Settings in Club Admin.
+- Without SumUp keys, payments use a practice checkout that only works on localhost.
+- To connect SumUp, put the secret key after `SUMUP_API_KEY=` in `backend/.dev.vars`, run `node scripts/sumup.mjs` in `backend/` (it finds the merchant code) and restart. Payments are then real, also on localhost. Empty `SUMUP_MERCHANT_CODE=` to go back to practice.
+- Place search uses [Photon](https://photon.komoot.io) with OpenStreetMap data: free, no key, fair use only. If it is down, an Eircode or a Google Maps link still works.
+- To bring in the old balances spreadsheet, see the notes at the top of `backend/scripts/import-sheet.py`. Its output is personal data and stays in `backend/private/`, which git ignores.
 
 ## 📝 Adding New Pages
 
@@ -188,92 +196,12 @@ Update the navigation in all pages to include your new page:
 
 ## 🧩 Using Components
 
-### Buttons
+Copy a section from an existing page. The main building blocks:
 
-```html
-<!-- Primary Button -->
-<a href="#" class="btn btn-primary">Button Text</a>
-
-<!-- Secondary Button -->
-<a href="#" class="btn btn-secondary">Button Text</a>
-
-<!-- Outline Button -->
-<a href="#" class="btn btn-outline">Button Text</a>
-
-<!-- Large Button -->
-<a href="#" class="btn btn-primary btn-lg">Large Button</a>
-```
-
-### Cards
-
-```html
-<!-- Team Card -->
-<div class="team-card">
-    <div class="team-card-image">
-        <img src="path/to/image.jpg" alt="Name">
-    </div>
-    <div class="team-card-content">
-        <h3>Member Name</h3>
-        <span class="position">Position</span>
-    </div>
-</div>
-
-<!-- Event Card -->
-<div class="event-card">
-    <div class="event-date">
-        <span class="day">15</span>
-        <span class="month">Aug</span>
-    </div>
-    <div class="event-content">
-        <h3>Event Title</h3>
-        <p>Event description</p>
-    </div>
-</div>
-```
-
-### Scroll Animations
-
-Add the `data-animate` attribute to any element:
-
-```html
-<!-- Fade up animation -->
-<div data-animate="fade-up">Content</div>
-
-<!-- Fade with delay -->
-<div data-animate="fade-up" data-delay="200">Content</div>
-
-<!-- Available animations -->
-<!-- fade-up, fade-down, fade-left, fade-right, zoom-in, zoom-out -->
-```
-
-### Section Headers
-
-```html
-<div class="section-header text-center" data-animate="fade-up">
-    <span class="section-badge">Badge Text</span>
-    <h2 class="section-title">Section Title</h2>
-    <p class="section-subtitle">Optional subtitle text here.</p>
-</div>
-```
-
-## ⚡ JavaScript Modules
-
-The site uses ES6 class-based modules for functionality:
-
-| Module | Purpose |
-|--------|---------|
-| `Navigation` | Mobile menu, scroll effects |
-| `ScrollAnimations` | IntersectionObserver-based animations |
-| `SmoothScroll` | Smooth anchor link scrolling |
-| `CounterAnimation` | Animated number counters |
-| `VideoPlayer` | Video modal player |
-| `HeroVideo` | Hero section video handling |
-| `Parallax` | Subtle parallax effects |
-| `BackToTop` | Scroll-to-top button |
-| `FormValidation` | Form input validation |
-| `PageLoader` | Page loading animation |
-| `LazyLoad` | Image lazy loading |
-| `Slider` | Carousel/slider (separate file) |
+- `.world` is a light section, `.world world--dark` a dark one. Buttons, lines and focus colours adjust by themselves.
+- `.btn btn--primary`, `.btn btn--outline`, plus `btn--sm`, `btn--lg` and `btn--block`
+- `.page-header` with a `.page-header__photo` for the top of an inner page, `.cta` with a `.cta__photo` for the bottom
+- `data-animate` on an element fades it in as it scrolls into view
 
 ## 📱 Responsive Design
 

@@ -1,0 +1,358 @@
+// End-to-end tests against a real local Worker + database, with a stand-in for SumUp's API.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { autoTeams } from '../src/teams.js';
+
+const PORT = 8799, SUMUP_PORT = 8798, BASE = `http://localhost:${PORT}`;
+const PASSWORD = 'test-password-only';
+const state = mkdtempSync(join(tmpdir(), 'basci-test-'));
+let worker, sumup, cookie, ip = 1, refunds = [], mode = 'ok';
+const checkouts = new Map(); // id -> SumUp checkout
+let lastId;
+const placeCalls = [];
+
+const api = async (method, path, data, headers = {}) => {
+  const res = await fetch(BASE + path, { method, redirect: 'manual', headers: { ...(data ? { 'content-type': 'application/json' } : {}), ...headers }, body: data ? JSON.stringify(data) : undefined });
+  const raw = await res.text();
+  let out; try { out = JSON.parse(raw); } catch { out = raw; }
+  return { status: res.status, data: out, headers: res.headers };
+};
+const admin = (m, p, d, c = cookie) => api(m, '/api/admin' + p, d ?? (['POST', 'PUT', 'PATCH'].includes(m) ? {} : undefined), { cookie: c });
+// Each public visitor gets their own address so the rate limit only matters where it is tested.
+const visitor = (p, d, token) => api('POST', p, d, { 'cf-connecting-ip': `10.0.${ip >> 8}.${ip++ & 255}`, ...(token ? { authorization: `Bearer ${token}` } : {}) });
+const me = async (token) => (await api('GET', '/api/me', null, { authorization: `Bearer ${token}` })).data;
+const notice = (id) => fetch(BASE + '/api/sumup-webhook', { method: 'POST', body: JSON.stringify({ event_type: 'CHECKOUT_STATUS_CHANGED', id }) });
+const last = () => checkouts.get(lastId);
+const pay = async (c = last()) => { c.status = 'PAID'; c.transactions = [{ id: 'tx_' + c.id, status: 'SUCCESSFUL' }]; const r = await notice(c.id); assert.equal(r.status, 204); };
+const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+const newSession = async (o = {}) => {
+  const title = 'S' + Math.random().toString(36).slice(2);
+  const r = await admin('POST', '/sessions', { sport: 'football', title, starts_at: day(3) + 'T15:00', ends_at: day(3) + 'T17:00', venue: 'Dublin', pricing: 'split', price_cents: 500, pitch_cost_cents: 7000, capacity: 4, confirmed: true, ...o });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  return (await admin('GET', '/sessions')).data.filter((s) => s.title === title);
+};
+const one = async (o) => (await newSession(o))[0];
+const past = (o) => one({ starts_at: day(-3) + 'T15:00', ends_at: day(-3) + 'T17:00', capacity: 30, ...o });
+const book = (s, name, extra = {}, token) => visitor('/api/book', { session_id: s.id, ...(token ? {} : { name, email: `${name.toLowerCase().replace(/\W/g, '')}@example.com` }), ...extra }, token);
+const live = async (s) => (await api('GET', '/api/sessions')).data.find((x) => x.id === s.id);
+const person = async (name) => (await admin('GET', '/people')).data.rows.find((p) => p.name === name);
+const link = async (name) => (await admin('POST', `/people/${(await person(name)).id}/link`)).data.link.split('#me=')[1];
+const addKnown = async (name, extra = {}) => { const r = await admin('POST', '/people', { name, position: 'ANY', ...extra }); assert.equal(r.status, 201, JSON.stringify(r.data)); return r.data.id; };
+const cron = async () => { const r = await fetch(BASE + '/cdn-cgi/handler/scheduled'); assert.equal(r.status, 200, await r.text()); };
+
+before(async () => {
+  sumup = createServer((req, res) => {
+    let b = ''; req.on('data', (d) => (b += d)); req.on('end', () => {
+      const send = (s, o) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
+      const at = new URL(req.url, 'http://x');
+      if (at.pathname === '/photon/api/') { // stand-in for the place search
+        placeCalls.push(at.searchParams.get('q'));
+        if (mode === 'down') return send(500, {});
+        const f = (name, osm_value, lat, o = {}) => ({ properties: { name, osm_value, county: 'Dublin', ...o }, geometry: { coordinates: [-6.2, lat] } });
+        return send(200, { features: [f('D02 AF39', 'postcode', 53.9), f('D02 AF30', 'postcode', 53.34), f('Test Park', 'park', 53.35, { street: 'Main Street' }), f('Test Stop', 'bus_stop', 53.36)] });
+      }
+      if (at.pathname === '/short/abc') { res.writeHead(302, { location: 'https://www.google.com/maps/place/Astro+Pitch/@53.1,-6.1,17z/data=!3m1!4b1!4m6!3d53.41!4d-6.21' }); return res.end(); }
+      if (at.pathname === '/short/evil') { res.writeHead(302, { location: 'https://evil.example/maps/place/X/!3d1.5!4d1.5' }); return res.end(); }
+      if (req.headers.authorization !== 'Bearer sup_sk_test') return send(401, {});
+      if (mode === 'down') return send(500, {});
+      if (mode === 'refuse' && req.method === 'POST') return send(409, {});
+      const body = b ? JSON.parse(b) : {};
+      if (req.method === 'POST' && req.url === '/v0.1/checkouts') { lastId = crypto.randomUUID(); const c = { ...body, id: lastId, status: 'PENDING', transactions: [], hosted_checkout_url: `https://checkout.sumup.test/${lastId}` }; checkouts.set(lastId, c); return send(201, c); }
+      if (req.method === 'GET') { const c = checkouts.get(req.url.split('/').pop()); return c ? send(200, c) : send(404, {}); }
+      const m = req.url.match(/^\/v1\.0\/merchants\/MTEST\/payments\/([^/]+)\/refunds$/);
+      if (m) { refunds.push({ tx: m[1], amount: body.amount }); return send(201, {}); }
+      send(404, {});
+    });
+  }).listen(SUMUP_PORT);
+  const env = { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' };
+  execFileSync('npx', ['wrangler', 'd1', 'migrations', 'apply', 'DB', '--local', '--persist-to', state], { env, stdio: 'pipe' });
+  const v = { ADMIN_PASSWORD: PASSWORD, SESSION_SECRET: 'x'.repeat(40), SUMUP_API_KEY: 'sup_sk_test', SUMUP_MERCHANT_CODE: 'MTEST', SUMUP_API_BASE: `http://127.0.0.1:${SUMUP_PORT}`, DEMO_PAYMENTS: '1', PLACES_API_BASE: `http://127.0.0.1:${SUMUP_PORT}/photon`, SHORT_LINK_BASE: `http://127.0.0.1:${SUMUP_PORT}/short` };
+  worker = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--inspector-port', '0', '--persist-to', state, '--show-interactive-dev-session=false', ...Object.entries(v).flatMap(([k, x]) => ['--var', `${k}:${x}`])], { env, stdio: 'pipe', detached: true });
+  const log = (d) => { if (process.env.LOG) process.stderr.write(d); };
+  worker.stdout.on('data', log); worker.stderr.on('data', log);
+  for (let i = 0; ; i++) { try { if ((await fetch(BASE + '/api/plans')).ok) break; } catch { /* starting */ } if (i > 80) throw new Error('Worker did not start'); await new Promise((r) => setTimeout(r, 500)); }
+  const r = await api('POST', '/api/admin/login', { password: PASSWORD });
+  assert.equal(r.status, 200); cookie = r.headers.get('set-cookie').split(';')[0];
+});
+after(() => { try { process.kill(-worker.pid); } catch { /* gone */ } sumup.close(); rmSync(state, { recursive: true, force: true }); });
+
+test('admin data needs a valid login', async () => {
+  for (const p of ['/insights', '/sessions', '/payments', '/people', '/settings', '/staff', '/export/payments', '/nothing']) assert.equal((await api('GET', '/api/admin' + p)).status, 401, p);
+  assert.equal((await api('GET', '/api/admin/people', null, { cookie: `basci_staff=${Date.now() + 9e6}.admin.admin.${'0'.repeat(64)}` })).status, 401);
+  assert.equal((await api('POST', '/api/admin/login', { password: 'wrong' })).status, 401);
+  assert.equal((await api('POST', '/api/admin/expenses', {}, { cookie, origin: 'https://evil.example' })).status, 403);
+  const h = { 'cf-connecting-ip': '9.9.9.9' }; let s;
+  for (let i = 0; i < 9; i++) s = (await api('POST', '/api/admin/login', { password: 'no' }, h)).status;
+  assert.equal(s, 429, 'guessing is limited');
+});
+test('secrets and backend files are never served', async () => {
+  for (const p of ['/.dev.vars', '/backend/.dev.vars', '/backend/private/import.sql', '/backend/src/index.js', '/.git/config']) assert.equal((await fetch(BASE + p)).status, 404, p);
+  assert.equal((await fetch(BASE + '/demo-checkout?ref=x')).status, 404, 'practice checkout is off once SumUp is set');
+});
+test('managers can run teams but never see money or contacts', async () => {
+  const { data } = await admin('POST', '/staff', { name: 'Coach' });
+  const r = await api('POST', '/api/admin/login', { password: ` ${data.code.toUpperCase()} ` });
+  assert.equal(r.data.role, 'manager'); const mc = r.headers.get('set-cookie').split(';')[0];
+  const s = await one(); await addKnown('Money Man', { phone: '0851234567' });
+  await admin('POST', `/people/${(await person('Money Man')).id}/adjust`, { amount_cents: -1234, note: 'x' });
+  assert.equal((await admin('POST', `/sessions/${s.id}/players`, { person_ids: [(await person('Money Man')).id] }, mc)).status, 201);
+  for (const p of ['/people', '/sessions', '/sessions/' + s.id]) {
+    const x = await admin('GET', p, undefined, mc); assert.equal(x.status, 200, p);
+    assert.ok(!/1234|0851234567|balance|charged|pitch_cost|cost_cents/.test(JSON.stringify(x.data)), p);
+  }
+  for (const [m, p] of [['GET', '/insights'], ['GET', '/payments'], ['GET', '/settings'], ['GET', '/export/people'], ['GET', '/notifications'], ['POST', '/payments'], ['POST', `/sessions/${s.id}/settle`], ['PUT', '/sessions/' + s.id], ['POST', '/staff'], ['POST', `/people/${(await person('Money Man')).id}/link`]]) assert.equal((await admin(m, p, undefined, mc)).status, 403, p);
+  await admin('PATCH', `/people/${(await person('Money Man')).id}`, { position: 'GK', rating: 5, member_flag: true, phone: '1' }, mc);
+  const p = await person('Money Man'); assert.deepEqual([p.position, p.rating, p.member_flag, p.phone], ['GK', 5, 0, '0851234567']);
+  await admin('DELETE', '/staff/' + (await admin('GET', '/staff')).data[0].id);
+  assert.equal((await admin('GET', '/sessions', undefined, mc)).status, 401, 'a removed manager loses access at once');
+});
+test('new player: pays, gets a place and a private link, admin is told once', async () => {
+  await addKnown('Asha');
+  const s = await one();
+  const r = await book(s, 'Asha Roy', { position: 'DEF' });
+  assert.match(r.data.url, /checkout\.sumup\.test/); assert.ok(r.data.token);
+  assert.equal(last().amount, 5); assert.equal(last().currency, 'EUR'); assert.equal(last().merchant_code, 'MTEST'); assert.equal(last().hosted_checkout.enabled, true);
+  let l = await live(s); assert.equal(l.taken, 1); assert.deepEqual(l.players, []);
+  await pay(); await pay();
+  l = await live(s); assert.equal(l.taken, 1); assert.deepEqual(l.players, [{ name: 'Asha', position: 'DEF' }]);
+  const m = await me(r.data.token); assert.equal(m.balance, 500); assert.equal(m.available, 0); assert.equal(m.can_owe_cents, 0);
+  const n = (await admin('GET', '/notifications')).data.rows.filter((x) => x.message.includes('Asha Roy'));
+  assert.equal(n.length, 1); assert.match(n[0].message, /same person as Asha\./);
+  assert.equal((await book(s, '', {}, r.data.token)).status, 409);
+  assert.ok(!JSON.stringify(await api('GET', '/api/sessions')).match(/example\.com|Roy|rating|balance/));
+  const status = (await api('GET', '/api/payment?ref=' + last().checkout_reference)).data; assert.equal(status.booking, 'confirmed');
+});
+test('typing someone else’s email never opens their account', async () => {
+  const s = await one(); const a = await book(s, 'Victim'); await pay(); assert.ok(a.data.token);
+  const s2 = await one(); const b = await book(s2, 'Victim'); assert.equal(b.status, 200); assert.equal(b.data.token, undefined); assert.ok(b.data.url, 'must pay by card, not from the balance');
+  assert.equal((await api('GET', '/api/me')).status, 401);
+  const [pid, v, mac] = a.data.token.split('.');
+  for (const t of [`${pid}.${v}.${'0'.repeat(64)}`, `${pid}.2.${mac}`]) assert.equal((await api('GET', '/api/me', null, { authorization: 'Bearer ' + t })).status, 401);
+  await admin('POST', `/people/${pid}/link`, { renew: true }); assert.equal((await api('GET', '/api/me', null, { authorization: 'Bearer ' + a.data.token })).status, 401, 'a replaced link stops working');
+});
+test('a notice alone proves nothing: SumUp is asked, and the amount must match', async () => {
+  const s = await one(); await book(s, 'Forge'); await notice(lastId); assert.equal((await notice('unknown')).status, 204);
+  assert.deepEqual((await live(s)).players, []);
+  last().amount = 0.01; await pay(); assert.deepEqual((await live(s)).players, []);
+  assert.ok((await admin('GET', '/notifications')).data.rows.some((n) => n.kind === 'problem' && n.message.includes('Forge')));
+});
+test('a lost notice is recovered by the payment page and by the timer', async () => {
+  const s = await one(); await book(s, 'Lost One'); const a = last(); a.status = 'PAID';
+  assert.equal((await api('GET', '/api/payment?ref=' + a.checkout_reference)).data.status, 'paid');
+  await book(s, 'Lost Two'); last().status = 'PAID'; await cron(); assert.equal((await live(s)).players.length, 2);
+});
+test('one-click join from balance, pay later up to the limit, then card', async () => {
+  await addKnown('Regular'); const t = await link('Regular'); const list = await newSession({ weeks: 6, price_cents: 1000 }); const before_ = checkouts.size;
+  assert.deepEqual((await book(list[0], '', {}, t)).data, { booked: true });
+  assert.deepEqual((await book(list[1], '', {}, t)).data, { booked: true });
+  assert.equal(checkouts.size, before_); assert.equal((await me(t)).available, -2000);
+  const r = await book(list[2], '', {}, t); assert.ok(r.data.url); assert.equal(last().amount, 30, 'over the €25 limit: clears what is owed and pays this game');
+  assert.equal((await book(list[3], '', { amount_cents: 500 }, t)).status, 400);
+  await pay(); assert.equal((await me(t)).available, 0);
+  await visitor('/api/topup', { amount_cents: 2000 }, t); assert.equal(last().amount, 20); await pay(); assert.equal((await me(t)).available, 2000);
+});
+test('existing players are asked for their position once, new ones on sign-up', async () => {
+  await addKnown('Pos Ition'); const t = await link('Pos Ition'); const put = (d) => api('PUT', '/api/me', d, { authorization: 'Bearer ' + t });
+  assert.equal((await me(t)).ask_position, true); assert.equal((await put({ position: 'KING' })).status, 400);
+  assert.equal((await put({ position: 'ANY' })).status, 200); assert.equal((await me(t)).ask_position, false, 'choosing Anywhere counts as an answer');
+  await put({ position: 'FWD' }); assert.equal((await person('Pos Ition')).position, 'FWD');
+  const s = await one(); assert.equal((await me((await book(s, 'Pos New', { position: 'ANY' })).data.token)).ask_position, false);
+  const j = await visitor('/api/join', { plan_id: 'adult', name: 'Pos Join', email: 'posjoin@example.com' }); assert.equal((await me(j.data.token)).ask_position, true);
+});
+test('places: found by name, exact Eircode or map link, and never guessed', async () => {
+  const find = async (q) => (await admin('GET', '/places?q=' + encodeURIComponent(q))).data;
+  assert.equal((await api('GET', '/api/admin/places?q=test')).status, 401);
+  let r = await find('test park'); assert.deepEqual(r.results.map((p) => [p.name, p.address, p.lat]), [['Test Park', 'Main Street, Dublin', 53.35]], 'no bus stops or postcodes');
+  r = await find('d02af30'); assert.deepEqual([r.kind, r.results.length, r.results[0].eircode, r.results[0].lat], ['eircode', 1, 'D02 AF30', 53.34]);
+  r = await find('D02 AF31'); assert.deepEqual([r.results[0].eircode, r.results[0].lat], ['D02 AF31', null], 'a similar Eircode is another building');
+  r = await find('https://maps.app.goo.gl/abc'); assert.deepEqual([r.results[0].name, r.results[0].lat, r.results[0].lng, r.results[0].map_url], ['Astro Pitch', 53.41, -6.21, 'https://maps.app.goo.gl/abc']);
+  r = await find('https://maps.app.goo.gl/evil'); assert.equal(r.results[0].lat, null, 'other sites are not read');
+  r = await find('https://www.google.com/maps/@53.1,-6.1,15z'); assert.equal(r.results[0].lat, null, 'the middle of the screen is not a pin');
+  const n = placeCalls.length; await find('ab'); await find('https://evil.example/x'); assert.equal(placeCalls.length, n, 'nothing sent');
+  mode = 'down'; try { r = await find('test park two'); assert.equal(r.unavailable, true); r = await find('D02 AF32'); assert.equal(r.results[0].eircode, 'D02 AF32'); } finally { mode = 'ok'; }
+});
+test('a game keeps its place, and players get the right directions', async () => {
+  const s = await one({ venue: 'Pin Pitch', eircode: 'd02 af30', lat: 53.34, lng: -6.25 });
+  let w = (await live(s)).where; assert.deepEqual([w.eircode, w.exact, w.directions], ['D02 AF30', true, 'https://www.google.com/maps/dir/?api=1&destination=53.34%2C-6.25']);
+  assert.ok((await admin('GET', '/places?q=pin%20pi')).data.saved.some((p) => p.name === 'Pin Pitch' && p.lat === 53.34), 'offered again next time');
+  const put = (o) => admin('PUT', '/sessions/' + s.id, { ...Object.fromEntries(['sport', 'title', 'starts_at', 'ends_at', 'pricing', 'price_cents', 'pitch_cost_cents', 'capacity', 'status'].map((k) => [k, s[k]])), venue: 'New', ...o });
+  assert.equal((await put({ eircode: 'D02 AF31' })).status, 200); w = (await live(s)).where; assert.deepEqual([w.lat, w.directions], [null, 'https://www.google.com/maps/dir/?api=1&destination=D02%20AF31%2C%20Ireland'], 'the old pin is gone');
+  assert.equal((await put({ map_url: 'https://maps.app.goo.gl/abc' })).status, 200); assert.equal((await live(s)).where.directions, 'https://maps.app.goo.gl/abc');
+  assert.equal((await put({})).status, 200); w = (await live(s)).where; assert.deepEqual([w.exact, w.directions], [false, 'https://www.google.com/maps/search/?api=1&query=New%2C%20Ireland']);
+  for (const o of [{ eircode: 'B1' }, { map_url: 'javascript:alert(1)' }, { map_url: 'https://evil.example/maps' }, { map_url: 'http://www.google.com/maps/x' }, { map_url: 'https://www.google.com/url?q=https://evil.example' }, { lat: 53 }, { lat: 200, lng: 1 }]) assert.equal((await put(o)).status, 400, JSON.stringify(o));
+});
+test('cancelling in time keeps the money on the balance', async () => {
+  const s = await one({ capacity: 1 }); const { data: { token } } = await book(s, 'Can Cel'); await pay();
+  const b = (await me(token)).bookings[0]; assert.equal(b.can_cancel, true);
+  assert.equal((await visitor(`/api/bookings/${b.id}/cancel`, {})).status, 401);
+  assert.equal((await visitor(`/api/bookings/${b.id}/cancel`, {}, token)).status, 200); assert.equal((await live(s)).taken, 0); assert.equal((await me(token)).available, 500);
+  await admin('PUT', '/settings', { cancel_hours: 168 }); await book(s, '', {}, token);
+  assert.equal((await visitor(`/api/bookings/${(await me(token)).bookings[0].id}/cancel`, {}, token)).status, 409);
+  await admin('PUT', '/settings', { cancel_hours: 24 });
+});
+test('the last place cannot be sold twice, and failed checkouts free it', async () => {
+  const s = await one({ capacity: 1 });
+  assert.deepEqual((await Promise.all(['Racea', 'Raceb', 'Racec', 'Raced'].map((n) => book(s, n)))).map((x) => x.status).sort(), [200, 409, 409, 409]);
+  const s2 = await one({ capacity: 1 }); mode = 'down'; assert.equal((await book(s2, 'Down')).status, 502); mode = 'ok'; assert.equal((await live(s2)).taken, 0);
+  const a = await book(s2, 'Again'), b = await book(s2, 'Again'); assert.equal(a.data.url, b.data.url, 'a retry continues the same checkout');
+});
+test('charging a game matches the old spreadsheet, once, and can be undone', async () => {
+  const s = await past(); const names = ['Sh A', 'Sh B', 'Sh C', 'Sh D']; const ids = [];
+  for (const n of names) ids.push(await addKnown(n));
+  await admin('PATCH', '/people/' + ids[0], { member_flag: true });
+  await admin('POST', `/sessions/${s.id}/players`, { person_ids: ids });
+  const roster = (await admin('GET', '/sessions/' + s.id)).data.roster; await admin('PATCH', '/bookings/' + roster.find((r) => r.name === 'Sh D').id, { attended: false });
+  const terms = { pitch_cost_cents: 7000, surcharge_pct: 15, discount_pct: 20, extra: 17 }; // 3 played + 17 = 20 people, as on 26 September
+  const pre = (await admin('POST', `/sessions/${s.id}/settle`, { ...terms, preview: true })).data.shares;
+  assert.deepEqual(pre.map((x) => x.cents), [322, 403, 403]); assert.equal((await person('Sh A')).balance, 0);
+  const both = await Promise.all([admin('POST', `/sessions/${s.id}/settle`, terms), admin('POST', `/sessions/${s.id}/settle`, terms)]);
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
+  assert.deepEqual(await Promise.all(names.map(async (n) => (await person(n)).balance)), [-322, -403, -403, 0]);
+  assert.equal((await admin('GET', '/sessions')).data.find((x) => x.id === s.id).cost_cents, 7000);
+  assert.equal((await admin('PATCH', '/bookings/' + roster[0].id, { remove: true })).status, 409);
+  await admin('POST', `/sessions/${s.id}/unsettle`); assert.equal((await person('Sh B')).balance, 0);
+  await cron(); assert.equal((await person('Sh B')).balance, 0, 'an undone charge is not repeated automatically');
+  assert.equal((await admin('POST', `/sessions/${s.id}/settle`, terms)).status, 200);
+});
+test('finished games are charged automatically', async () => {
+  const s = await past({ pitch_cost_cents: 2000 }), missing = await past({ pitch_cost_cents: 0 }), fixed = await past({ pricing: 'fixed', price_cents: 600, pitch_cost_cents: 0 }); const pid = await addKnown('Auto Matic');
+  for (const x of [s, missing, fixed]) await admin('POST', `/sessions/${x.id}/players`, { person_ids: [pid] });
+  await cron(); await cron(); assert.equal((await person('Auto Matic')).balance, -2200 - 600);
+  assert.equal((await admin('GET', '/notifications')).data.rows.filter((n) => n.message.includes(missing.title) && n.kind === 'problem').length, 1);
+});
+test('automatic teams share out positions and strength', () => {
+  const pos = ['GK', 'GK', 'DEF', 'DEF', 'DEF', 'DEF', 'MID', 'MID', 'MID', 'FWD', 'FWD', 'FWD', 'ANY', 'ANY', 'ANY'];
+  for (let k = 0; k < 300; k++) {
+    const count = 2 + (k % 3), players = pos.map((position, i) => ({ id: String(i), position, rating: 1 + Math.floor(Math.random() * 5) })), t = autoTeams(players, count, Math.random);
+    const range = (f) => Math.max(...t.map(f)) - Math.min(...t.map(f));
+    assert.equal(new Set(t.flat().map((p) => p.id)).size, 15); assert.ok(range((x) => x.length) <= 1);
+    for (const q of ['GK', 'DEF', 'MID', 'FWD']) assert.ok(range((x) => x.filter((p) => p.position === q).length) <= 1 + (count > 2), `${q} ${count}`);
+    if (count === 2) assert.ok(range((x) => x.reduce((n, p) => n + p.rating, 0)) <= 5);
+  }
+});
+test('teams: automatic, saved by hand, late joiners placed, published without private details', async () => {
+  const s = await one({ capacity: 10, starts_at: day(2) + 'T15:00', ends_at: day(2) + 'T17:00' }); const ids = [];
+  for (const [n, position] of [['Tm A', 'GK'], ['Tm B', 'GK'], ['Tm C', 'DEF'], ['Tm D', 'DEF']]) ids.push(await addKnown(n, { position }));
+  await admin('POST', `/sessions/${s.id}/players`, { person_ids: ids });
+  let d = (await admin('GET', '/sessions/' + s.id)).data; assert.equal(d.teams_auto, true);
+  for (const t of d.teams) assert.deepEqual(t.players.map((p) => p.position), ['GK', 'DEF']);
+  assert.equal((await live(s)).teams, null, 'not shown before they are published');
+  const [a, b, c, e] = d.roster.map((r) => r.id);
+  assert.equal((await admin('PUT', `/sessions/${s.id}/teams`, { published: true, teams: [{ name: 'Reds', ids: [a, b, c, a] }, { name: 'Blues', ids: [e, 'nope', b] }] })).status, 200);
+  await admin('POST', `/sessions/${s.id}/players`, { name: 'Tm Late' });
+  d = (await admin('GET', '/sessions/' + s.id)).data; assert.deepEqual(d.teams.map((t) => t.players.length), [3, 2]);
+  const l = await live(s); assert.equal(l.teams[1].players.at(-1).name, 'Tm'); assert.ok(!/rating|"id":"[^"]+","name":"Tm/.test(JSON.stringify(l.teams)));
+  assert.equal((await admin('PUT', `/sessions/${s.id}/teams`, { suggest: true, count: 3 })).data.teams.length, 3);
+});
+test('refunds: partial, too much, double click, refused, unsure', async () => {
+  const s = await one({ capacity: 9 }); const go = (c, a) => admin('POST', `/payments/${c.checkout_reference}/refund`, { amount_cents: a });
+  const { data: { token } } = await book(s, 'Refund Me'); const c = last(); await pay(c);
+  assert.equal((await go(c, 501)).status, 400); assert.equal((await go(c, 200)).status, 200); assert.equal((await me(token)).balance, 300);
+  mode = 'refuse'; assert.equal((await go(c, 300)).status, 502); mode = 'ok'; assert.equal((await me(token)).balance, 300, 'a refused refund changes nothing');
+  const n = refunds.length; assert.deepEqual((await Promise.all([go(c, 300), go(c, 300)])).map((r) => r.status).sort(), [200, 409]);
+  assert.equal(refunds.length, n + 1); assert.deepEqual(refunds.at(-1), { tx: 'tx_' + c.id, amount: 300 });
+  await pay(c); assert.equal((await me(token)).balance, 0, 'a repeated notice does not bring the money back');
+  await book(s, 'Un Sure'); const u = last(); await pay(u); mode = 'down'; const r = await go(u, 500); mode = 'ok'; assert.ok(r.data.warning);
+});
+test('membership runs 12 months, renews on, and gives the discount', async () => {
+  const join_ = () => visitor('/api/join', { plan_id: 'adult', name: 'Mem Ber', email: 'member@example.com' });
+  const { data: { token } } = await join_(); assert.equal(last().amount, 60); await pay();
+  const m = await person('Mem Ber'); assert.equal(m.member, 1); assert.equal((await me(token)).discount_pct, 20);
+  await join_(); await pay(); assert.equal((await person('Mem Ber')).starts_on, m.starts_on, 'the current term is the one shown');
+  await book(await one(), '', { }, token); assert.equal(last().amount, 4, 'member price');
+  assert.equal((await admin('POST', '/memberships', { plan_id: 'student', name: 'Wix One', method: 'wix', amount_cents: 4000, starts_on: day(-100) })).status, 201);
+});
+test('jersey orders', async () => {
+  const o = (x) => visitor('/api/order', { product_id: 'jersey', size: 'M', print_name: 'TIGER', print_number: '10', name: 'Jer Sey', email: 'jersey@example.com', ...x });
+  for (const x of [{ size: 'XXXS' }, { print_number: 'x1' }, { product_id: 'no' }]) assert.ok((await o(x)).status >= 400);
+  await o(); assert.equal(last().amount, 15); assert.equal((await admin('GET', '/orders')).data.length, 0); await pay();
+  const [r] = (await admin('GET', '/orders')).data; assert.equal(r.status, 'ordered'); assert.equal((await admin('PATCH', '/orders/' + r.id, { status: 'ready' })).status, 200);
+  assert.ok((await admin('GET', '/notifications')).data.rows.some((n) => n.kind === 'jersey'));
+});
+test('merging a duplicate keeps every payment and game', async () => {
+  const s = await one(); await addKnown('Old Name'); await admin('POST', '/payments', { person_id: (await person('Old Name')).id, amount_cents: 1500, method: 'cash', paid_on: day(0) });
+  const { data: { token } } = await book(s, 'New Name'); await pay(); const into = (await person('Old Name')).id;
+  assert.equal((await admin('POST', `/people/${(await person('New Name')).id}/merge`, { into })).status, 200);
+  const p = await person('Old Name'); assert.equal(p.balance, 2000); assert.equal(p.reserved, 500); assert.equal(p.email, 'newname@example.com'); assert.equal(await person('New Name'), undefined);
+  assert.equal((await me(token)).name, undefined); assert.equal((await me(await link('Old Name'))).balance, 2000);
+});
+test('money totals agree', async () => {
+  const a = (await admin('GET', '/insights')).data; await addKnown('Tot Al');
+  await admin('POST', '/payments', { person_id: (await person('Tot Al')).id, amount_cents: 700, method: 'link', paid_on: day(0) });
+  await admin('POST', '/payments', { name: 'Sponsor', kind: 'other', description: 'Gift', amount_cents: 300, method: 'bank', paid_on: day(0) });
+  await admin('POST', '/expenses', { spent_on: day(0), category: 'Equipment', description: 'Balls', amount_cents: 1000 });
+  const i = (await admin('GET', '/insights')).data, t = i.totals;
+  assert.equal(t.income - a.totals.income, 1000); assert.equal(t.net - a.totals.net, 0); assert.equal(i.balances.credit - a.balances.credit, 700);
+  assert.equal(t.income, i.series.reduce((x, r) => x + r.football + r.badminton + r.membership + r.jersey + r.other, 0)); assert.equal(t.income, i.kinds.reduce((x, r) => x + r.cents, 0));
+  const rows = (await admin('GET', '/people')).data.rows; assert.equal(i.balances.owed, -rows.reduce((n, p) => n + Math.min(0, p.balance), 0));
+});
+test('everything the admin controls can be changed, with checks', async () => {
+  assert.equal((await admin('PUT', '/plans/adult', { name: 'Adult', description: 'd', price_cents: 7000, active: true })).status, 200); assert.equal((await api('GET', '/api/plans')).data[0].price_cents, 7000);
+  assert.equal((await admin('POST', '/plans', { name: 'Family', description: 'd', price_cents: 9000, active: true })).status, 201); assert.equal((await api('GET', '/api/plans')).data.length, 4);
+  assert.equal((await admin('PUT', '/products/jersey', { name: 'Jersey', description: 'd', price_cents: 1800, active: true, sizes: 'S, M' })).status, 200); assert.deepEqual((await api('GET', '/api/club')).data.products[0].sizes, ['S', 'M']);
+  for (const x of [{ whatsapp: 'javascript:alert(1)' }, { owe_limit_cents: -1 }, { nope: 1 }, { cancel_hours: '5' }]) assert.equal((await admin('PUT', '/settings', x)).status, 400, JSON.stringify(x));
+  const s = await one({ starts_at: day(2) + 'T15:00', ends_at: day(2) + 'T17:00' }); const u = { sport: 'football', title: s.title, starts_at: s.starts_at, ends_at: s.ends_at, venue: 'V', pricing: 'fixed', price_cents: 750, pitch_cost_cents: 0, capacity: 5, status: 'open' };
+  assert.equal((await admin('PUT', '/sessions/' + s.id, u)).status, 200); assert.equal((await live(s)).price_cents, 750);
+  for (const bad of [-1, 20, 5.5, '500', null]) assert.equal((await admin('PUT', '/sessions/' + s.id, { ...u, price_cents: bad })).status, 400);
+  assert.ok((await admin('GET', '/audit')).data.every((a) => a.who));
+  await admin('PUT', '/sessions/' + s.id, { ...u, status: 'cancelled' }); assert.equal(await live(s), undefined);
+});
+test('bad input is refused and exports are safe in a spreadsheet', async () => {
+  const s = await one();
+  for (const d of [{ name: '' }, { email: 'nope' }, { name: 'x'.repeat(200) }, { position: 'KING' }]) assert.equal((await visitor('/api/book', { session_id: s.id, name: 'A', email: 'a@example.com', ...d })).status, 400);
+  assert.equal((await visitor('/api/book', { session_id: "' OR 1=1", name: 'A', email: 'a@example.com' })).status, 409);
+  assert.equal((await admin('GET', '/insights?from=2026-13-01')).status, 400);
+  await addKnown('=HYPERLINK("x")'); const csv = (await admin('GET', '/export/people')).data; 
+  assert.ok(csv.includes(`"'=HYPERLINK(""x"")"`)); assert.ok(!/(^|,)"=/m.test(csv));
+  for (const e of ['payments', 'participation', 'balances']) assert.equal((await admin('GET', '/export/' + e)).status, 200);
+});
+
+/* ---------- Collect players first, then confirm ---------- */
+const alerts = async (kind) => (await admin('GET', '/notifications')).data.rows.filter((n) => n.kind === kind);
+test('players register and pay, the admin is told once there are enough, then confirms', async () => {
+  const s = await one({ confirmed: false, min_players: 2, capacity: 6, starts_at: day(2) + 'T09:00', ends_at: day(2) + 'T10:00' });
+  let l = await live(s); assert.deepEqual([l.confirmed, l.needed, l.open], [false, 2, true]);
+  const told = async () => (await alerts('ready')).filter((n) => n.message.includes(s.title)).length;
+
+  const a = await book(s, 'Wait One'); assert.ok(a.data.url, 'a place is paid for up front');
+  assert.equal((await live(s)).players.length, 0, 'not counted before the payment arrives'); await pay();
+  assert.equal((await live(s)).players.length, 1); assert.equal(await told(), 0);
+  await book(s, 'Wait Two'); await pay(); await notice(lastId);
+  assert.equal(await told(), 1, 'told once, even if the notice repeats');
+
+  // dropping below the number and recovering tells the admin again
+  const mine = (await me(a.data.token)).bookings.find((b) => b.session_id === s.id);
+  assert.equal((await api('POST', `/api/bookings/${mine.id}/cancel`, {}, { authorization: `Bearer ${a.data.token}` })).status, 200);
+  assert.equal((await visitor('/api/book', { session_id: s.id }, a.data.token)).data.booked, true, 'the balance pays for it');
+  assert.equal(await told(), 2);
+
+  assert.equal((await admin('POST', `/sessions/${s.id}/settle`, { pitch_cost_cents: 7000, surcharge_pct: 0, discount_pct: 0 })).status, 409, 'not charged before it is confirmed');
+  assert.equal((await admin('POST', `/sessions/${s.id}/confirm`, { pitch_cost_cents: 9000 })).status, 200);
+  assert.equal((await live(s)).confirmed, true); assert.equal((await admin('GET', '/sessions/' + s.id)).data.pitch_cost_cents, 9000);
+  assert.equal((await admin('POST', `/sessions/${s.id}/confirm`, { confirmed: false })).status, 200); assert.equal((await live(s)).confirmed, false);
+  assert.equal((await api('POST', `/api/admin/sessions/${s.id}/confirm`, {})).status, 401);
+  assert.equal((await admin('POST', '/sessions', { ...s, min_players: 7, capacity: 6 })).status, 400);
+});
+test('nobody can promise to pay later until the game is confirmed', async () => {
+  await addKnown('Later Larry'); const token = await link('Later Larry');
+  const s = await one({ confirmed: false, min_players: 2 });
+  assert.ok((await visitor('/api/book', { session_id: s.id }, token)).data.url, 'has to pay');
+  await admin('POST', `/sessions/${s.id}/confirm`);
+  const t = await one({ min_players: 2 }); assert.equal((await visitor('/api/book', { session_id: t.id }, token)).data.booked, true, 'confirmed games keep the usual limit');
+});
+test('a game that never gets confirmed is called off and the money can be used again', async () => {
+  const s = await one({ confirmed: false, min_players: 3, starts_at: day(2) + 'T09:00', ends_at: day(2) + 'T10:00' });
+  const { data } = await book(s, 'Called Off'); await pay();
+  assert.equal((await me(data.token)).available, 0);
+  await cron(); assert.ok(await live(s), 'still open before its start time');
+  await admin('PUT', '/sessions/' + s.id, { ...s, starts_at: day(-1) + 'T15:00', ends_at: day(-1) + 'T17:00', status: 'open' });
+  await cron(); await cron();
+  assert.equal((await admin('GET', '/sessions/' + s.id)).data.status, 'cancelled');
+  const p = await me(data.token); assert.equal(p.available, 500); assert.equal(p.called_off[0].title, s.title);
+  assert.equal((await alerts('problem')).filter((n) => n.message.includes(s.title)).length, 1);
+});

@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="description" content="Join BASCI football in Dublin: the Saturday game and the Wednesday coached session.">
+    <meta name="theme-color" content="#08160f">
+    <title>Play - BASCI</title>
+    <link rel="icon" type="image/svg+xml" href="../assets/images/club/crest.svg">
+    <link rel="alternate icon" type="image/webp" href="../assets/images/club/crest-96.webp">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&amp;display=swap">
+    <link rel="stylesheet" href="../css/main.css">
+    <script>document.documentElement.classList.add('js');</script>
+    <link rel="stylesheet" href="../css/club.css">
+</head>
+<body>
+    <script src="../js/intro.js"></script>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="header" id="header">
+        <div class="container">
+            <nav class="nav" aria-label="Main">
+                <a href="../index.html" class="nav__logo">
+                    <img src="../assets/images/club/crest-96.webp" alt="" width="52" height="52">
+                    <span class="nav__logo-text">BASCI</span>
+                </a>
+                <ul class="nav__menu" id="navMenu">
+                    <li class="nav__item"><a href="../index.html" class="nav__link">Home</a></li>
+                    <li class="nav__item"><a href="about.html" class="nav__link">About Us</a></li>
+                    <li class="nav__item"><a href="team.html" class="nav__link">Our Team</a></li>
+                    <li class="nav__item"><a href="play.html" class="nav__link is-active" aria-current="page">Play</a></li>
+                    <li class="nav__item"><a href="events.html" class="nav__link">Events</a></li>
+                    <li class="nav__item"><a href="gallery.html" class="nav__link">Gallery</a></li>
+                    <li class="nav__item"><a href="contact.html" class="nav__link">Contact</a></li>
+                    <li class="nav__item nav__item--cta"><a href="../index.html#membership" class="btn btn--primary btn--sm">Join Now</a></li>
+                    <li class="nav__item nav__item--admin"><a href="../club-admin.html" class="nav__admin-link" title="Staff Login" aria-label="Staff Login"></a></li>
+                </ul>
+                <button class="nav__toggle" id="navToggle" type="button" aria-label="Menu"><span></span><span></span><span></span></button>
+            </nav>
+        </div>
+    </header>
+
+    <section class="page-header">
+        <img class="page-header__photo" src="../assets/images/film/boot-on-ball.webp" srcset="../assets/images/film/boot-on-ball-sm.webp 720w, ../assets/images/film/boot-on-ball.webp 1500w" sizes="100vw" alt="" style="object-position: 50% 70%">
+        <div class="container">
+            <div class="page-header__content">
+                <h1 class="page-header__title">Get on the pitch</h1>
+                <p class="page-header__subtitle">Saturdays at Coolmine in Clonsilla, Wednesdays with a coach at Astropark Tallaght. Register and pay for the game you want. Once we have enough players, we book the pitch and the game is on.</p>
+            </div>
+        </div>
+    </section>
+
+    <main class="club-wrap" id="main">
+        <p class="club-notice" id="notice" role="status" hidden>Your payment was cancelled and you have not been charged.</p>
+        <div id="whoIs"></div>
+        <p class="club-hint" id="split" hidden>The pitch cost is shared between everyone who plays, so the final price is set after the game. Any change stays on your balance.</p>
+        <div id="sessions" aria-live="polite"><p>Loading games…</p></div>
+        <div id="me"></div>
+        <div class="btn-row"><a class="btn btn--outline" href="join.html">Become a member</a><a class="btn btn--outline" href="jersey.html">Get the jersey</a></div>
+        <dialog class="club-dialog" id="bookDialog" aria-labelledby="bookTitle">
+            <form class="club-form" id="bookForm">
+                <h2 id="bookTitle"></h2>
+                <p id="bookWhen"></p>
+                <p class="club-hint" id="bookTerms" hidden></p>
+                <fieldset id="who">
+                    <label>Your name <input name="name" autocomplete="name" maxlength="80" required></label>
+                    <label>Email <input name="email" type="email" autocomplete="email" maxlength="200" required></label>
+                    <label>Phone (optional) <input name="phone" type="tel" autocomplete="tel" maxlength="30"></label>
+                    <label>Where do you play?
+                        <select name="position"><option value="ANY">Anywhere</option><option value="GK">Goalkeeper</option><option value="DEF">Defender</option><option value="MID">Midfielder</option><option value="FWD">Forward</option></select>
+                    </label>
+                </fieldset>
+                <label class="club-check"><input type="checkbox" name="hide_name"> Don’t show my name on the public list</label>
+                <p>You only fill this in once: this device remembers you. Other visitors see just your first name and position. Already play with us? Ask the club for your private link to use your balance. See <a href="privacy.html" target="_blank" rel="noopener">how we use your details</a>.</p>
+                <p class="club-form__error" id="bookError" role="alert"></p>
+                <div class="club-form__actions"><button class="btn btn--outline" type="button" id="bookClose">Back</button><button class="btn btn--primary" id="bookSubmit">Pay</button></div>
+            </form>
+        </dialog>
+    </main>
+
+    <footer class="footer">
+        <div class="container">
+            <p class="motto"><span>Driven by passion,</span> <span>united by sports.</span></p>
+            <div class="footer__grid">
+                <div class="footer__column footer__column--about">
+                    <a href="../index.html" class="footer__logo"><img src="../assets/images/club/crest-480.webp" alt="" width="64" height="64" loading="lazy"><span>BASCI</span></a>
+                    <p class="footer__about-text">Bengal Amateur Sports Club of Ireland. Football and more in Dublin, open to everyone.</p>
+                    <div class="footer__social">
+                        <a href="https://www.facebook.com/profile.php?id=61572975043620" class="footer__social-link" target="_blank" rel="noopener" aria-label="Facebook"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true" focusable="false"><path d="M18.8 7.5h-4.3V5.6c0-.9.6-1.1 1-1.1h3V.5h-4.3c-4 0-4.7 2.9-4.7 4.8v2.2h-3v4h3v12h5v-12h3.9z"/></svg></a>
+                        <a href="https://www.instagram.com/basci012025/" class="footer__social-link" target="_blank" rel="noopener" aria-label="Instagram"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5h.01"/></svg></a>
+                        <a href="https://www.youtube.com/@bengalsportsireland" class="footer__social-link" target="_blank" rel="noopener" aria-label="YouTube"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true" focusable="false"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2C0 8.1 0 12 0 12s0 3.9.5 5.8a3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1c.5-1.9.5-5.8.5-5.8s0-3.9-.5-5.8zM9.5 15.6V8.4l6.3 3.6z"/></svg></a>
+                        <a href="mailto:bengalsportsireland@gmail.com" class="footer__social-link" aria-label="Email"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 7l-10 7L2 7"/></svg></a>
+                    </div>
+                </div>
+                <div class="footer__column">
+                    <h2 class="footer__title h4">Explore</h2>
+                    <ul class="footer__links">
+                        <li><a href="../index.html">Home</a></li>
+                        <li><a href="about.html">About Us</a></li>
+                        <li><a href="team.html">Our Team</a></li>
+                        <li><a href="play.html">Play</a></li>
+                        <li><a href="events.html">Events</a></li>
+                        <li><a href="gallery.html">Gallery</a></li>
+                        <li><a href="contact.html">Contact</a></li>
+                    </ul>
+                </div>
+                <div class="footer__column">
+                    <h2 class="footer__title h4">Our sports</h2>
+                    <ul class="footer__links">
+                        <li><a href="play.html">Football</a></li>
+                        <li><a href="../index.html#more">Badminton</a></li>
+                        <li><a href="../index.html#women">Women’s events</a></li>
+                        <li><a href="events.html">Tournaments</a></li>
+                        <li><a href="../index.html#membership">Membership</a></li>
+                    </ul>
+                </div>
+                <div class="footer__column">
+                    <h2 class="footer__title h4">Contact us</h2>
+                    <ul class="footer__contact">
+                        <li><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg><span>Dublin, Ireland</span></li>
+                        <li><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.5 2.8.7a2 2 0 0 1 1.7 2z"/></svg><a href="tel:+353879912745">+353 87 991 2745</a></li>
+                        <li><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 7l-10 7L2 7"/></svg><a href="mailto:bengalsportsireland@gmail.com">bengalsportsireland@gmail.com</a></li>
+                    </ul>
+                </div>
+            </div>
+            <div class="footer__bottom">
+                <p class="footer__copyright">&copy; <span id="currentYear">2026</span> BASCI. All rights reserved.</p>
+                <a href="privacy.html" class="footer__staff-link">Privacy</a>
+                <a href="../club-admin.html" class="footer__staff-link">Staff Login</a>
+            </div>
+        </div>
+    </footer>
+
+    <button class="back-to-top" id="backToTop" type="button" aria-label="Back to top"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20V5M6 11l6-6 6 6"/></svg></button>
+
+    <script src="../js/main.js" defer onerror="document.documentElement.classList.remove('js')"></script>
+    <script src="../js/motion.js" defer></script>
+    <script src="../js/club/core.js"></script>
+    <script src="../js/club/play.js"></script>
+</body>
+</html>

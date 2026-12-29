@@ -1,0 +1,55 @@
+/* ==========================================================================
+   BASCI - Club calendar (home and events pages). Built by js/calendar.js
+   ========================================================================== */
+.cal { --football: #0f6b3a; --tournament: #d23a12; --badminton: #3b57d6; --cricket: #8a5a00; --social: #7a3fb0; --women: #b02a6b; --hike: #0b6b75; }
+.cal__months { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); margin-bottom: 28px; border-block: 1px solid var(--rule); }
+.cal__months button { display: grid; gap: 7px; justify-items: start; align-content: start; min-height: 64px; padding: 10px 4px 10px 8px; font-weight: 700; background: none; border: 0; border-left: 1px solid var(--rule); }
+.cal__months button:first-child { border-left: 0; }
+.cal__months button:hover { background: #fff; }
+.cal__months button[aria-pressed="true"] { color: var(--chalk); background: var(--ink); }
+.cal__months span { display: flex; flex-wrap: wrap; gap: 4px; min-height: 10px; }
+.cal__months .cal__dot { box-shadow: 0 0 0 1.5px var(--chalk); }
+@media (max-width: 700px) { .cal__months { grid-template-columns: repeat(6, minmax(0, 1fr)); } .cal__months button { min-height: 54px; } .cal__months button:nth-child(7) { border-left: 0; } .cal__months button:nth-child(n+7) { border-top: 1px solid var(--rule); } }
+.cal__filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
+.cal__filters button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 16px; font-weight: 650; background: none; border: 1px solid #7d8a83; border-radius: 6px; }
+.cal__filters button::before, .cal__kind::before, .cal__dot { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--kind, var(--ink)); }
+.cal__filters button[aria-pressed="true"] { color: var(--chalk); background: var(--ink); border-color: var(--ink); }
+.cal__filters button:first-child::before { display: none; }
+.cal__filters button[aria-pressed="true"]::before { background: var(--volt); }
+
+.cal__layout { display: grid; gap: clamp(28px, 5vw, 72px); align-items: start; }
+@media (min-width: 900px) { .cal__layout { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); } }
+
+.cal__bar { display: flex; align-items: center; gap: 6px; margin-bottom: 14px; }
+.cal__bar h3 { flex: 1; font-size: clamp(1.4rem, 2.6vw, 2rem); font-stretch: var(--wide); font-weight: 850; letter-spacing: -.025em; }
+.cal__bar button { display: grid; place-items: center; min-width: 44px; min-height: 44px; padding: 0 12px; font-weight: 650; background: none; border: 1px solid #7d8a83; border-radius: 6px; }
+.cal__bar button:hover { background: #fff; }
+.cal table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.cal th { padding: 6px 0; font-size: .9375rem; font-weight: 650; text-align: left; }
+.cal td { height: clamp(48px, 5.6vw, 76px); padding: 0; vertical-align: top; border-top: 1px solid var(--rule); font: 650 1.0625rem/1 var(--font-primary); font-variant-numeric: tabular-nums; }
+.cal__day { position: relative; display: block; width: 100%; height: 100%; padding: 9px 0 0 2px; text-align: left; background: none; border: 0; }
+.cal td.is-out { color: #66736c; }
+.cal td.is-past { color: #55625b; }
+.cal button.cal__day { display: flex; align-items: flex-start; padding-left: 8px; color: #fff; background: var(--kind); font-weight: 800; }
+/* the ordinary weeks stay quiet so the big days stand out */
+.cal button.cal__day.is-weekly { color: var(--ink); background: #cfe3d6; }
+.cal button.cal__day:hover { filter: brightness(1.15); }
+.cal button.cal__day[aria-pressed="true"] { outline: 3px solid var(--ink); outline-offset: 2px; }
+.cal .is-today .cal__day:not(button) { color: var(--ink); font-weight: 850; }
+.cal .is-today .cal__day::after { content: "Today"; position: absolute; left: 0; bottom: 8px; padding: 3px 5px; font: 750 .8125rem/1 var(--font-primary); font-stretch: var(--narrow); color: var(--ink); background: var(--volt); border-radius: 3px; }
+
+.cal__agenda h3 { font-size: 1.25rem; min-height: 44px; display: flex; align-items: center; margin-bottom: 14px; }
+.cal__agenda li { display: grid; grid-template-columns: 76px 1fr; gap: 4px 18px; padding: 18px 0; border-top: 1px solid var(--rule); }
+.cal__when { font: 700 1rem/1.15 var(--font-primary); }
+.cal__when b { display: block; font: 850 2.75rem/.95 var(--font-primary); font-stretch: var(--narrow); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.cal__agenda h4 { font-size: 1.2rem; }
+.cal__agenda li p { margin-top: 4px; }
+.cal__kind { display: inline-flex; align-items: center; gap: 8px; }
+.cal__links { display: flex; flex-wrap: wrap; gap: 0 20px; margin-top: 2px; }
+.cal__links > * { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; color: var(--turf); background: none; border: 0; text-decoration: underline; text-underline-offset: 4px; }
+.cal__note { margin-top: 18px; }
+@media (max-width: 700px) {
+    .cal .is-today .cal__day:not(button) { display: inline-block; width: auto; height: auto; margin-top: 4px; padding: 5px 6px; background: var(--volt); border-radius: 3px; }
+    .cal .is-today .cal__day::after { display: none; }
+}
+.cal__regular { margin-top: 28px; }

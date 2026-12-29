@@ -2,318 +2,196 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Photo gallery of BASCI events, matches, and community moments. See our vibrant sports community in action.">
-    <title>Gallery - BASCI | Bengal Amateur Sports Club of Ireland</title>
-
-    <link rel="icon" type="image/png" href="../assets/images/logo.png">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="description" content="Photos from BASCI football, the Roy Sinha Memorial Derby Cup, the Friendship Cup and Awards Night.">
+    <meta name="theme-color" content="#08160f">
+    <title>Gallery - BASCI</title>
+    <link rel="icon" type="image/svg+xml" href="../assets/images/club/crest.svg">
+    <link rel="alternate icon" type="image/webp" href="../assets/images/club/crest-96.webp">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800;900&family=Oswald:wght@400;500;600;700&family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&amp;display=swap">
     <link rel="stylesheet" href="../css/main.css">
-    <style>
-        /* Social embeds */
-        .social-feeds__grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 24px;
-            align-items: start;
-        }
-
-        .social-feeds__tabs {
-            display: none;
-            gap: var(--space-3);
-            justify-content: center;
-            margin: var(--space-6) 0 var(--space-8);
-            flex-wrap: wrap;
-        }
-
-        .social-feeds__card {
-            background: var(--color-white);
-            border-radius: var(--radius-xl);
-            box-shadow: var(--shadow-md);
-            overflow: hidden;
-        }
-
-        .social-feeds__card-header {
-            padding: var(--space-6);
-            border-bottom: 1px solid var(--color-gray-200);
-        }
-
-        .social-feeds__card-title {
-            margin: 0;
-            font-size: var(--text-xl);
-            color: var(--color-gray-900);
-        }
-
-        .social-feeds__frame {
-            width: 100%;
-            height: 680px;
-            border: 0;
-        }
-
-        .social-feeds__actions {
-            padding: var(--space-6);
-            border-top: 1px solid var(--color-gray-200);
-            display: flex;
-            justify-content: flex-start;
-            gap: var(--space-3);
-            flex-wrap: wrap;
-        }
-
-        @media (max-width: 1023px) {
-            .social-feeds__grid {
-                grid-template-columns: 1fr;
-            }
-
-            .social-feeds__tabs {
-                display: flex;
-            }
-
-            .social-feeds__card {
-                display: none;
-            }
-
-            .social-feeds__card.is-active {
-                display: block;
-            }
-        }
-    </style>
+    <script>document.documentElement.classList.add('js');</script>
 </head>
 <body>
-    <!-- Header -->
+    <script src="../js/intro.js"></script>
+    <a class="skip-link" href="#main">Skip to content</a>
     <header class="header" id="header">
         <div class="container">
-            <nav class="nav">
+            <nav class="nav" aria-label="Main">
                 <a href="../index.html" class="nav__logo">
-                    <img src="../assets/images/logo.png" alt="BASCI Logo">
+                    <img src="../assets/images/club/crest-96.webp" alt="" width="52" height="52">
                     <span class="nav__logo-text">BASCI</span>
                 </a>
                 <ul class="nav__menu" id="navMenu">
                     <li class="nav__item"><a href="../index.html" class="nav__link">Home</a></li>
                     <li class="nav__item"><a href="about.html" class="nav__link">About Us</a></li>
                     <li class="nav__item"><a href="team.html" class="nav__link">Our Team</a></li>
+                    <li class="nav__item"><a href="play.html" class="nav__link">Play</a></li>
                     <li class="nav__item"><a href="events.html" class="nav__link">Events</a></li>
-                    <li class="nav__item"><a href="gallery.html" class="nav__link is-active">Gallery</a></li>
+                    <li class="nav__item"><a href="gallery.html" class="nav__link is-active" aria-current="page">Gallery</a></li>
                     <li class="nav__item"><a href="contact.html" class="nav__link">Contact</a></li>
-                    <li class="nav__item nav__item--cta">
-                        <a href="../index.html#membership" class="btn btn--primary btn--sm">Join Now</a>
-                    </li>
-                    <li class="nav__item nav__item--admin">
-                        <a href="../admin.html" class="nav__admin-link" title="Staff Login" aria-label="Staff Login">🔒</a>
-                    </li>
+                    <li class="nav__item nav__item--cta"><a href="../index.html#membership" class="btn btn--primary btn--sm">Join Now</a></li>
+                    <li class="nav__item nav__item--admin"><a href="../club-admin.html" class="nav__admin-link" title="Staff Login" aria-label="Staff Login"></a></li>
                 </ul>
-                <button class="nav__toggle" id="navToggle" aria-label="Toggle navigation">
-                    <span></span><span></span><span></span>
-                </button>
+                <button class="nav__toggle" id="navToggle" type="button" aria-label="Menu"><span></span><span></span><span></span></button>
             </nav>
         </div>
     </header>
 
-    <!-- Page Header -->
-    <section class="page-header">
-        <div class="page-header__background">
-            <video autoplay muted loop playsinline poster="../assets/images/video-posters/12915089-poster.jpg" preload="metadata">
-                <source src="../assets/videos/12915089_1920_1080_60fps.mp4" type="video/mp4">
-            </video>
-            <div class="page-header__overlay"></div>
-        </div>
-
-        <div class="hero__glow hero__glow--1" aria-hidden="true"></div>
-        <div class="hero__glow hero__glow--2" aria-hidden="true"></div>
-
-        <div class="container">
-            <div class="page-header__content">
-                <nav class="page-header__breadcrumb" data-animate="fade-up">
-                    <a href="../index.html">Home</a>
-                    <span>/</span>
-                    <span>Gallery</span>
-                </nav>
-                <h1 class="page-header__title" data-animate="fade-up" data-animate-delay="100">Photo & Video Gallery</h1>
-                <p class="page-header__subtitle" data-animate="fade-up" data-animate-delay="200">
-                    Relive the best moments from our matches, events, and community gatherings
-                </p>
-            </div>
-        </div>
-    </section>
-
-    <!-- Social Feeds Section -->
-    <section class="section">
-        <div class="container">
-            <div class="section-header section-header--center">
-                <span class="section-header__badge" data-animate="fade-up">Social Updates</span>
-                <h2 class="section-header__title" data-animate="fade-up" data-animate-delay="100">
-                    Latest on <span class="text-primary">Facebook</span> & <span class="text-secondary">Instagram</span>
-                </h2>
-                <p class="section-header__subtitle" data-animate="fade-up" data-animate-delay="200">
-                    This gallery updates automatically whenever we post on Facebook or Instagram
-                </p>
-            </div>
-
-            <div class="social-feeds__tabs" role="tablist" aria-label="Social gallery tabs">
-                <button class="btn btn--primary btn--sm" type="button" data-social-tab="facebook" aria-controls="socialFeedFacebook" aria-selected="true">Facebook</button>
-                <button class="btn btn--outline btn--sm" type="button" data-social-tab="instagram" aria-controls="socialFeedInstagram" aria-selected="false">Instagram</button>
-            </div>
-
-            <div class="social-feeds__grid">
-                <div class="social-feeds__card is-active" id="socialFeedFacebook" data-animate="fade-up">
-                    <div class="social-feeds__card-header">
-                        <h3 class="social-feeds__card-title">Facebook</h3>
-                    </div>
-                    <iframe
-                        class="social-feeds__frame"
-                        title="BASCI on Facebook"
-                        src="https://www.facebook.com/plugins/page.php?href=https%3A%2F%2Fwww.facebook.com%2Fprofile.php%3Fid%3D61572576583991&tabs=timeline%2Cevents&width=500&height=680&small_header=false&adapt_container_width=true&hide_cover=false&show_facepile=true"
-                        width="500"
-                        height="680"
-                        style="border:none;overflow:hidden"
-                        scrolling="no"
-                        frameborder="0"
-                        allowfullscreen="true"
-                        allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share">
-                    </iframe>
-                    <div class="social-feeds__actions">
-                        <a class="btn btn--primary btn--sm" href="https://www.facebook.com/profile.php?id=61572576583991" target="_blank" rel="noopener noreferrer">Open Facebook Page</a>
-                        <a class="btn btn--outline btn--sm" href="https://www.facebook.com/plugins/page.php?href=https%3A%2F%2Fwww.facebook.com%2Fprofile.php%3Fid%3D61572576583991" target="_blank" rel="noopener noreferrer">Open Embed</a>
-                    </div>
+    <main id="main">
+        <section class="page-header">
+            <img class="page-header__photo" src="../assets/images/film/the-strike.webp" srcset="../assets/images/film/the-strike-sm.webp 720w, ../assets/images/film/the-strike.webp 1500w" sizes="100vw" alt="" style="object-position: 50% 45%">
+            <div class="container">
+                <div class="page-header__content">
+                    <nav class="page-header__breadcrumb" aria-label="Breadcrumb"><a href="../index.html">Home</a><span aria-hidden="true">/</span><span aria-current="page">Gallery</span></nav>
+                    <h1 class="page-header__title">The album</h1>
+                    <p class="page-header__subtitle">Real games, real people, no stock photos. Tap a picture to see it full size.</p>
                 </div>
+            </div>
+        </section>
 
-                <div class="social-feeds__card" id="socialFeedInstagram" data-animate="fade-up" data-animate-delay="100">
-                    <div class="social-feeds__card-header">
-                        <h3 class="social-feeds__card-title">Instagram</h3>
+        <section class="world world--dark">
+            <div class="container">
+                <div class="section-header"><h2>One Day Tournament</h2><p class="section-header__subtitle">St Kevin’s FC, Dublin, 22 November 2026.</p></div>
+                <div class="album">
+                    <a class="album__item album__item--wide" href="../assets/images/film/the-strike.webp" data-lightbox="Hit it"><img src="../assets/images/film/the-strike-sm.webp" srcset="../assets/images/film/the-strike-sm.webp 720w, ../assets/images/film/the-strike.webp 1500w" sizes="(min-width: 900px) 50vw, 92vw" alt="A player swings at the ball with the goal ahead" width="1500" height="1125" loading="lazy"><span>Hit it</span></a>
+                    <a class="album__item" href="../assets/images/film/the-header.webp" data-lightbox="Up for it"><img src="../assets/images/film/the-header-sm.webp" srcset="../assets/images/film/the-header-sm.webp 720w, ../assets/images/film/the-header.webp 1500w" sizes="(min-width: 900px) 25vw, 46vw" alt="Two players going up for a header" width="1500" height="1125" loading="lazy"><span>Up for it</span></a>
+                    <a class="album__item" href="../assets/images/film/chasing-it.webp" data-lightbox="Chasing"><img src="../assets/images/film/chasing-it-sm.webp" srcset="../assets/images/film/chasing-it-sm.webp 720w, ../assets/images/film/chasing-it.webp 1500w" sizes="(min-width: 900px) 25vw, 46vw" alt="Players chasing the ball" width="1500" height="1125" loading="lazy"><span>Chasing</span></a>
+                    <a class="album__item" href="../assets/images/film/cutting-inside.webp" data-lightbox="Cutting inside"><img src="../assets/images/film/cutting-inside-sm.webp" srcset="../assets/images/film/cutting-inside-sm.webp 720w, ../assets/images/film/cutting-inside.webp 1500w" sizes="(min-width: 900px) 25vw, 46vw" alt="A player cutting inside with the ball" width="1500" height="1125" loading="lazy"><span>Cutting inside</span></a>
+                    <a class="album__item" href="../assets/images/film/on-the-run.webp" data-lightbox="On the run"><img src="../assets/images/film/on-the-run-sm.webp" srcset="../assets/images/film/on-the-run-sm.webp 720w, ../assets/images/film/on-the-run.webp 1500w" sizes="(min-width: 900px) 25vw, 46vw" alt="A player on the run with the ball" width="1500" height="1125" loading="lazy"><span>On the run</span></a>
+                    <a class="album__item" href="../assets/images/film/one-on-one.webp" data-lightbox="One on one"><img src="../assets/images/film/one-on-one-sm.webp" srcset="../assets/images/film/one-on-one-sm.webp 720w, ../assets/images/film/one-on-one.webp 1500w" sizes="(min-width: 900px) 25vw, 46vw" alt="Two players one against one" width="1500" height="1125" loading="lazy"><span>One on one</span></a>
+                    <a class="album__item" href="../assets/images/film/free-kick.webp" data-lightbox="On the ball"><img src="../assets/images/film/free-kick-sm.webp" srcset="../assets/images/film/free-kick-sm.webp 720w, ../assets/images/film/free-kick.webp 1500w" sizes="(min-width: 900px) 25vw, 46vw" alt="A player standing over the ball, the others waiting" width="1500" height="1125" loading="lazy"><span>On the ball</span></a>
+                    <a class="album__item album__item--wide album__item--right" href="../assets/images/film/number-ten.webp" data-lightbox="Number ten"><img src="../assets/images/film/number-ten-sm.webp" srcset="../assets/images/film/number-ten-sm.webp 720w, ../assets/images/film/number-ten.webp 1500w" sizes="(min-width: 900px) 50vw, 92vw" alt="A player in the BASCI number 10 jersey, from behind" width="1500" height="1125" loading="lazy"><span>Number ten</span></a>
+                    <a class="album__item" href="../assets/images/film/pitch-side.webp" data-lightbox="Eye level"><img src="../assets/images/film/pitch-side-sm.webp" srcset="../assets/images/film/pitch-side-sm.webp 720w, ../assets/images/film/pitch-side.webp 1500w" sizes="(min-width: 900px) 25vw, 46vw" alt="A boot about to meet the ball, seen from the grass" width="1500" height="1125" loading="lazy"><span>Eye level</span></a>
+                    <a class="album__item" href="../assets/images/film/driving-forward.webp" data-lightbox="Driving forward"><img src="../assets/images/film/driving-forward-sm.webp" srcset="../assets/images/film/driving-forward-sm.webp 720w, ../assets/images/film/driving-forward.webp 1500w" sizes="(min-width: 900px) 25vw, 46vw" alt="A player driving forward with the ball" width="1500" height="1125" loading="lazy"><span>Driving forward</span></a>
+                    <a class="album__item album__item--wide" href="../assets/images/film/the-finalists.webp" data-lightbox="The finalists"><img src="../assets/images/film/the-finalists-sm.webp" srcset="../assets/images/film/the-finalists-sm.webp 720w, ../assets/images/film/the-finalists.webp 1500w" sizes="(min-width: 900px) 50vw, 92vw" alt="The two finalists with the trophies" width="1500" height="844" loading="lazy"><span>The finalists</span></a>
+                    <a class="album__item" href="../assets/images/film/the-briefing.webp" data-lightbox="The briefing"><img src="../assets/images/film/the-briefing-sm.webp" srcset="../assets/images/film/the-briefing-sm.webp 720w, ../assets/images/film/the-briefing.webp 1500w" sizes="(min-width: 900px) 25vw, 46vw" alt="Everyone gathered on the pitch for the briefing" width="1500" height="1125" loading="lazy"><span>The briefing</span></a>
+                    <a class="album__item" href="../assets/images/film/line-up-one.webp" data-lightbox="Line-up"><img src="../assets/images/film/line-up-one-sm.webp" srcset="../assets/images/film/line-up-one-sm.webp 720w, ../assets/images/film/line-up-one.webp 1500w" sizes="(min-width: 900px) 25vw, 46vw" alt="Two teams lined up together on the pitch" width="1500" height="844" loading="lazy"><span>Line-up</span></a>
+                    <a class="album__item" href="../assets/images/film/red-and-white.webp" data-lightbox="Line-up"><img src="../assets/images/film/red-and-white-sm.webp" srcset="../assets/images/film/red-and-white-sm.webp 720w, ../assets/images/film/red-and-white.webp 1500w" sizes="(min-width: 900px) 25vw, 46vw" alt="Two teams lined up together on the pitch" width="1500" height="844" loading="lazy"><span>Line-up</span></a>
+                    <a class="album__item" href="../assets/images/film/the-prizes.webp" data-lightbox="The prizes"><img src="../assets/images/film/the-prizes-sm.webp" srcset="../assets/images/film/the-prizes-sm.webp 720w, ../assets/images/film/the-prizes.webp 1500w" sizes="(min-width: 900px) 25vw, 46vw" alt="Two trophies and a match ball on the pitch" width="1500" height="1125" loading="lazy"><span>The prizes</span></a>
+                </div>
+            </div>
+        </section>
+
+        <section class="world world--dark" style="padding-top: 0">
+            <div class="container">
+                <div class="section-header"><h2>The Derby Cup</h2><p class="section-header__subtitle">Roy Sinha Memorial Derby Cup, 16 August 2026, and earlier.</p></div>
+                <div class="album">
+                    <a class="album__item album__item--wide" href="../assets/images/film/derby-2026-everyone.webp" data-lightbox="Both sides and the referees"><img src="../assets/images/film/derby-2026-everyone-sm.webp" srcset="../assets/images/film/derby-2026-everyone-sm.webp 720w, ../assets/images/film/derby-2026-everyone.webp 1500w" sizes="(min-width: 900px) 50vw, 92vw" alt="Both teams and the referees together on the pitch" width="1500" height="844" loading="lazy"><span>Both sides and the referees</span></a>
+                    <a class="album__item" href="../assets/images/film/derby-2026-walk.webp" data-lightbox="Side by side"><img src="../assets/images/film/derby-2026-walk-sm.webp" srcset="../assets/images/film/derby-2026-walk-sm.webp 405w, ../assets/images/film/derby-2026-walk.webp 844w" sizes="(min-width: 900px) 25vw, 46vw" alt="Two players in red and gold crossing the pitch" width="844" height="1500" loading="lazy"><span>Side by side</span></a>
+                    <a class="album__item" href="../assets/images/film/derby-2026-selfie.webp" data-lightbox="Selfie time"><img src="../assets/images/film/derby-2026-selfie-sm.webp" srcset="../assets/images/film/derby-2026-selfie-sm.webp 720w, ../assets/images/film/derby-2026-selfie.webp 1500w" sizes="(min-width: 900px) 25vw, 46vw" alt="Three players in red and gold taking a selfie with the shield" width="1500" height="844" loading="lazy"><span>Selfie time</span></a>
+                    <a class="album__item" href="../assets/images/club/poster-roy-sinha-derby-cup-2025.webp" data-lightbox="The 2025 poster"><img src="../assets/images/club/poster-roy-sinha-derby-cup-2025-sm.webp" srcset="../assets/images/club/poster-roy-sinha-derby-cup-2025-sm.webp 560w, ../assets/images/club/poster-roy-sinha-derby-cup-2025.webp 1000w" sizes="(min-width: 900px) 25vw, 46vw" alt="Poster for the third Roy Sinha Memorial Derby Cup" width="1000" height="1250" loading="lazy"><span>The 2025 poster</span></a>
+                    <a class="album__item" href="../assets/images/club/football-match-pitch.webp" data-lightbox="Match day"><img src="../assets/images/club/football-match-pitch-sm.webp" srcset="../assets/images/club/football-match-pitch-sm.webp 560w, ../assets/images/club/football-match-pitch.webp 1000w" sizes="(min-width: 900px) 25vw, 46vw" alt="Players in red and gold on a green pitch under a blue sky" width="1000" height="1333" loading="lazy"><span>Match day</span></a>
+                </div>
+            </div>
+        </section>
+
+        <section class="world world--dark" style="padding-top: 0">
+            <div class="container">
+                <div class="section-header"><h2>Seasons past</h2></div>
+                <div class="album">
+                    <a class="album__item album__item--wide" href="../assets/images/club/football-team-sunny-2.webp" data-lightbox="Full house"><img src="../assets/images/club/football-team-sunny-2-sm.webp" srcset="../assets/images/club/football-team-sunny-2-sm.webp 700w, ../assets/images/club/football-team-sunny-2.webp 1400w" sizes="(min-width: 900px) 50vw, 92vw" alt="Players in two rows on a bright floodlit pitch" width="1400" height="1050" loading="lazy"><span>Full house</span></a>
+                    <a class="album__item" href="../assets/images/club/football-team-winter-close.webp" data-lightbox="Winter football"><img src="../assets/images/club/football-team-winter-close-sm.webp" srcset="../assets/images/club/football-team-winter-close-sm.webp 700w, ../assets/images/club/football-team-winter-close.webp 1400w" sizes="(min-width: 900px) 25vw, 46vw" alt="Players with arms around each other on a cold day" width="1400" height="1050" loading="lazy"><span>Winter football</span></a>
+                    <a class="album__item" href="../assets/images/club/football-team-winter-wide.webp" data-lightbox="Any weather"><img src="../assets/images/club/football-team-winter-wide-sm.webp" srcset="../assets/images/club/football-team-winter-wide-sm.webp 700w, ../assets/images/club/football-team-winter-wide.webp 1400w" sizes="(min-width: 900px) 25vw, 46vw" alt="The squad lined up on a grey winter pitch" width="1400" height="1050" loading="lazy"><span>Any weather</span></a>
+                    <a class="album__item" href="../assets/images/club/awards-night-trophies.webp" data-lightbox="Awards Night 2026"><img src="../assets/images/club/awards-night-trophies-sm.webp" srcset="../assets/images/club/awards-night-trophies-sm.webp 560w, ../assets/images/club/awards-night-trophies.webp 1000w" sizes="(min-width: 900px) 25vw, 46vw" alt="A table crowded with gold trophies" width="1000" height="1267" loading="lazy"><span>Awards Night 2026</span></a>
+                    <a class="album__item" href="../assets/images/club/poster-awards-night-2026.webp" data-lightbox="Awards Night poster"><img src="../assets/images/club/poster-awards-night-2026-sm.webp" srcset="../assets/images/club/poster-awards-night-2026-sm.webp 560w, ../assets/images/club/poster-awards-night-2026.webp 1000w" sizes="(min-width: 900px) 25vw, 46vw" alt="Green and gold poster for the first Awards Night" width="1000" height="1016" loading="lazy"><span>Awards Night poster</span></a>
+                    <a class="album__item" href="../assets/images/club/football-team-sunny-1.webp" data-lightbox="Sunshine football"><img src="../assets/images/club/football-team-sunny-1-sm.webp" srcset="../assets/images/club/football-team-sunny-1-sm.webp 700w, ../assets/images/club/football-team-sunny-1.webp 1280w" sizes="(min-width: 900px) 25vw, 46vw" alt="Players in bright bibs smiling on a sunlit pitch" width="1280" height="960" loading="lazy"><span>Sunshine football</span></a>
+                    <a class="album__item" href="../assets/images/club/poster-friendship-cup-2025.webp" data-lightbox="Friendship Cup poster"><img src="../assets/images/club/poster-friendship-cup-2025-sm.webp" srcset="../assets/images/club/poster-friendship-cup-2025-sm.webp 560w, ../assets/images/club/poster-friendship-cup-2025.webp 1000w" sizes="(min-width: 900px) 25vw, 46vw" alt="Poster for the BASCI-NCC Friendship Cup 2025" width="1000" height="1250" loading="lazy"><span>Friendship Cup poster</span></a>
+                    <a class="album__item album__item--wide album__item--right" href="../assets/images/club/awards-night-group-with-shield.webp" data-lightbox="The shield, Awards Night 2026"><img src="../assets/images/club/awards-night-group-with-shield-sm.webp" srcset="../assets/images/club/awards-night-group-with-shield-sm.webp 700w, ../assets/images/club/awards-night-group-with-shield.webp 1400w" sizes="(min-width: 900px) 50vw, 92vw" alt="Members on stage holding a gold shield" width="1400" height="1050" loading="lazy"><span>The shield, Awards Night 2026</span></a>
+                </div>
+            </div>
+        </section>
+
+        <section class="world">
+            <div class="container">
+                <div class="section-header"><h2>Latest from our feeds</h2><p class="section-header__subtitle">New pictures appear here whenever we post on Facebook or Instagram.</p></div>
+                <div class="social-feeds__tabs" role="group" aria-label="Choose a feed">
+                    <button class="btn btn--primary btn--sm" type="button" data-social-tab="socialFeedFacebook" aria-pressed="true">Facebook</button>
+                    <button class="btn btn--outline btn--sm" type="button" data-social-tab="socialFeedInstagram" aria-pressed="false">Instagram</button>
+                </div>
+                <div class="social-feeds__grid">
+                    <div class="social-feeds__card is-active" id="socialFeedFacebook">
+                        <h3>Facebook</h3>
+                        <iframe class="social-feeds__frame" title="BASCI on Facebook" src="https://www.facebook.com/plugins/page.php?href=https%3A%2F%2Fwww.facebook.com%2Fprofile.php%3Fid%3D61572576583991&amp;tabs=timeline%2Cevents&amp;width=500&amp;height=680&amp;small_header=false&amp;adapt_container_width=true&amp;hide_cover=false&amp;show_facepile=true" height="680" loading="lazy" allowfullscreen allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"></iframe>
+                        <div class="social-feeds__actions"><a href="https://www.facebook.com/profile.php?id=61572576583991" class="btn btn--outline btn--sm" target="_blank" rel="noopener">Open Facebook</a></div>
                     </div>
-                    <iframe
-                        class="social-feeds__frame"
-                        title="BASCI on Instagram"
-                        src="https://www.instagram.com/basci012025/embed"
-                        width="400"
-                        height="680"
-                        frameborder="0"
-                        scrolling="no"
-                        allowtransparency="true">
-                    </iframe>
-                    <div class="social-feeds__actions">
-                        <a class="btn btn--secondary btn--sm" href="https://www.instagram.com/basci012025/" target="_blank" rel="noopener noreferrer">Open Instagram</a>
+                    <div class="social-feeds__card" id="socialFeedInstagram">
+                        <h3>Instagram</h3>
+                        <iframe class="social-feeds__frame" title="BASCI on Instagram" src="https://www.instagram.com/basci012025/embed" height="680" loading="lazy"></iframe>
+                        <div class="social-feeds__actions"><a href="https://www.instagram.com/basci012025/" class="btn btn--outline btn--sm" target="_blank" rel="noopener">Open Instagram</a></div>
                     </div>
                 </div>
             </div>
-        </div>
-    </section>
+        </section>
 
-    <!-- CTA Section -->
-    <section class="cta">
-        <div class="cta__background">
-            <video autoplay muted loop playsinline poster="../assets/images/video-posters/5423490-poster.jpg" preload="metadata">
-                <source src="../assets/videos/5423490-hd_1920_1080_30fps.mp4" type="video/mp4">
-            </video>
-            <div class="cta__overlay"></div>
-        </div>
-        <div class="container">
-            <div class="cta__content" data-animate="scale-up">
-                <h2 class="cta__title">Be Part of Our Next Photo</h2>
-                <p class="cta__text">
-                    Join BASCI and create your own memorable moments with our community!
-                </p>
-                <div class="cta__buttons">
-                    <a href="../index.html#membership" class="btn btn--primary btn--lg">
-                        Become a Member
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M5 12h14M12 5l7 7-7 7"/>
-                        </svg>
-                    </a>
-                </div>
+        <section class="cta">
+            <img class="cta__photo" src="../assets/images/film/red-and-white.webp" alt="" width="1500" height="844" loading="lazy" style="object-position: 50% 35%">
+            <div class="container">
+                <h2 class="cta__title">Be in the next photo</h2>
+                <p class="cta__text">Come and play, and we’ll save you a spot in the middle.</p>
+                <div class="btn-row"><a href="play.html" class="btn btn--primary btn--lg">Book your place</a><a href="../index.html#membership" class="btn btn--outline btn--lg">Become a member</a></div>
             </div>
-        </div>
-    </section>
+        </section>
+    </main>
 
-    <!-- Footer -->
     <footer class="footer">
         <div class="container">
+            <p class="motto"><span>Driven by passion,</span> <span>united by sports.</span></p>
             <div class="footer__grid">
                 <div class="footer__column footer__column--about">
-                    <a href="../index.html" class="footer__logo">
-                        <img src="../assets/images/logo.png" alt="BASCI Logo">
-                        <span>BASCI</span>
-                    </a>
-                    <p class="footer__about-text">Bengal Amateur Sports Club of Ireland — Driven by Passion, United by Sports.</p>
+                    <a href="../index.html" class="footer__logo"><img src="../assets/images/club/crest-480.webp" alt="" width="64" height="64" loading="lazy"><span>BASCI</span></a>
+                    <p class="footer__about-text">Bengal Amateur Sports Club of Ireland. Football and more in Dublin, open to everyone.</p>
                     <div class="footer__social">
-                        <a href="https://www.facebook.com/groups/BASCI.Dublin/" class="footer__social-link" target="_blank" rel="noopener" aria-label="Facebook">
-                            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M18.77 7.46H14.5v-1.9c0-.9.6-1.1 1-1.1h3V.5h-4.33C10.24.5 9.5 3.44 9.5 5.32v2.15h-3v4h3v12h5v-12h3.85l.42-4z"/></svg>
-                        </a>
-                        <a href="https://www.youtube.com/@bengalsportsireland" class="footer__social-link" target="_blank" rel="noopener" aria-label="YouTube">
-                            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
-                        </a>
-                        <a href="mailto:bengalsportsireland@gmail.com" class="footer__social-link" aria-label="Email">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
-                        </a>
+                        <a href="https://www.facebook.com/profile.php?id=61572975043620" class="footer__social-link" target="_blank" rel="noopener" aria-label="Facebook"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true" focusable="false"><path d="M18.8 7.5h-4.3V5.6c0-.9.6-1.1 1-1.1h3V.5h-4.3c-4 0-4.7 2.9-4.7 4.8v2.2h-3v4h3v12h5v-12h3.9z"/></svg></a>
+                        <a href="https://www.instagram.com/basci012025/" class="footer__social-link" target="_blank" rel="noopener" aria-label="Instagram"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5h.01"/></svg></a>
+                        <a href="https://www.youtube.com/@bengalsportsireland" class="footer__social-link" target="_blank" rel="noopener" aria-label="YouTube"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true" focusable="false"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2C0 8.1 0 12 0 12s0 3.9.5 5.8a3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1c.5-1.9.5-5.8.5-5.8s0-3.9-.5-5.8zM9.5 15.6V8.4l6.3 3.6z"/></svg></a>
+                        <a href="mailto:bengalsportsireland@gmail.com" class="footer__social-link" aria-label="Email"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 7l-10 7L2 7"/></svg></a>
                     </div>
                 </div>
                 <div class="footer__column">
-                    <h4 class="footer__title">Quick Links</h4>
+                    <h2 class="footer__title h4">Explore</h2>
                     <ul class="footer__links">
                         <li><a href="../index.html">Home</a></li>
                         <li><a href="about.html">About Us</a></li>
                         <li><a href="team.html">Our Team</a></li>
+                        <li><a href="play.html">Play</a></li>
                         <li><a href="events.html">Events</a></li>
                         <li><a href="gallery.html">Gallery</a></li>
                         <li><a href="contact.html">Contact</a></li>
                     </ul>
                 </div>
                 <div class="footer__column">
-                    <h4 class="footer__title">Our Sports</h4>
+                    <h2 class="footer__title h4">Our sports</h2>
                     <ul class="footer__links">
-                        <li><a href="../index.html#sports">Football</a></li>
-                        <li><a href="../index.html#sports">Badminton</a></li>
+                        <li><a href="play.html">Football</a></li>
+                        <li><a href="../index.html#more">Badminton</a></li>
+                        <li><a href="../index.html#women">Women’s events</a></li>
                         <li><a href="events.html">Tournaments</a></li>
                         <li><a href="../index.html#membership">Membership</a></li>
                     </ul>
                 </div>
                 <div class="footer__column">
-                    <h4 class="footer__title">Contact Us</h4>
+                    <h2 class="footer__title h4">Contact us</h2>
                     <ul class="footer__contact">
-                        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg><span>Dublin, Ireland</span></li>
-                        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg><a href="tel:+353879912745">+353-087-9912745</a></li>
-                        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><a href="mailto:bengalsportsireland@gmail.com">bengalsportsireland@gmail.com</a></li>
+                        <li><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg><span>Dublin, Ireland</span></li>
+                        <li><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.5 2.8.7a2 2 0 0 1 1.7 2z"/></svg><a href="tel:+353879912745">+353 87 991 2745</a></li>
+                        <li><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 7l-10 7L2 7"/></svg><a href="mailto:bengalsportsireland@gmail.com">bengalsportsireland@gmail.com</a></li>
                     </ul>
                 </div>
             </div>
             <div class="footer__bottom">
-                <p class="footer__copyright">&copy; <span id="currentYear"></span> BASCI. All rights reserved.</p>
-                <p class="footer__tagline">Driven by Passion, United by Sports</p>
-                <a href="../admin.html" class="footer__staff-link">Staff Login</a>
+                <p class="footer__copyright">&copy; <span id="currentYear">2026</span> BASCI. All rights reserved.</p>
+                <a href="privacy.html" class="footer__staff-link">Privacy</a>
+                <a href="../club-admin.html" class="footer__staff-link">Staff Login</a>
             </div>
         </div>
     </footer>
 
-    <button class="back-to-top" id="backToTop" aria-label="Back to top">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 15l-6-6-6 6"/></svg>
-    </button>
+    <button class="back-to-top" id="backToTop" type="button" aria-label="Back to top"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20V5M6 11l6-6 6 6"/></svg></button>
 
-    <script src="../js/main.js"></script>
-    <script>
-        document.getElementById('currentYear').textContent = new Date().getFullYear();
-
-        // Social feed tabs (mobile)
-        const tabButtons = Array.from(document.querySelectorAll('[data-social-tab]'));
-        const facebookCard = document.getElementById('socialFeedFacebook');
-        const instagramCard = document.getElementById('socialFeedInstagram');
-
-        function setActiveTab(tab) {
-            const isFacebook = tab === 'facebook';
-            facebookCard?.classList.toggle('is-active', isFacebook);
-            instagramCard?.classList.toggle('is-active', !isFacebook);
-
-            tabButtons.forEach(btn => {
-                const active = btn.dataset.socialTab === tab;
-                btn.setAttribute('aria-selected', active ? 'true' : 'false');
-                btn.classList.toggle('btn--primary', active);
-                btn.classList.toggle('btn--outline', !active);
-            });
-        }
-
-        tabButtons.forEach(btn => {
-            btn.addEventListener('click', () => setActiveTab(btn.dataset.socialTab));
-        });
-    </script>
+    <script src="../js/main.js" defer onerror="document.documentElement.classList.remove('js')"></script>
+    <script src="../js/motion.js" defer></script>
 </body>
 </html>

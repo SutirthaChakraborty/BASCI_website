@@ -1,0 +1,28 @@
+/* ==========================================================================
+   BASCI - The One Day Tournament on the events page: line-up and film
+   ========================================================================== */
+
+/* ---------- Line-up: one player lit at a time ---------- */
+.lineup { padding-block: clamp(4.5rem, 9vw, 8rem) 0; }
+.lineup__pan { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.lineup__pan::-webkit-scrollbar { display: none; }
+.lineup svg { width: 100%; min-width: 1040px; height: auto; }
+.lineup path { fill: transparent; cursor: pointer; }
+.lineup__pan::after { content: ""; display: block; }
+.lineup__bar { position: relative; display: flex; align-items: center; gap: 14px; padding-block: 22px clamp(3rem, 6vw, 5rem); }
+.lineup__bar p { flex: 1; font: 850 clamp(1.4rem, 3.6vw, 2.75rem)/1.05 var(--font-primary); font-stretch: var(--wide); letter-spacing: -.025em; max-width: none; }
+.lineup__bar .btn { padding-inline: 16px; font-size: 1.25rem; }
+
+/* ---------- The film ---------- */
+.film { --act: var(--volt); --act-fg: var(--ink); --focus: var(--volt); position: relative; background: #040b08; color: var(--chalk); }
+.film video { width: 100%; aspect-ratio: 2.39; object-fit: cover; }
+.film::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(0deg, #08160f, transparent 55%); }
+.film__text { position: absolute; inset: auto 0 0; z-index: 1; padding-bottom: clamp(16px, 3vw, 40px); }
+.film__text h2 { font-size: clamp(2.2rem, 7.6vw, 7rem); line-height: .9; }
+.film__text .btn { margin-top: 18px; }
+@media (max-width: 700px) { .film video { aspect-ratio: 4 / 5; } }
+.film + .world { padding-top: clamp(2rem, 4vw, 3.5rem); }
+
+
+.results__title { margin: clamp(2.5rem, 5vw, 4rem) 0 14px; font-size: 1.5rem; }
+#one-day-tournament { padding-top: clamp(2rem, 4vw, 3.5rem); }

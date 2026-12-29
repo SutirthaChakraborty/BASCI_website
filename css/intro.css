@@ -1,0 +1,36 @@
+/* ==========================================================================
+   BASCI - The page loader: the crest is drawn, the tiger lands, the grass parts (js/intro.js)
+   ========================================================================== */
+.intro { position: fixed; inset: 0; z-index: 2000; display: grid; place-items: center; overflow: hidden; color: var(--chalk); cursor: pointer; }
+.intro__grass { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(6, 1fr); }
+.intro__grass span { margin-right: -1px; background: #0a1b12; will-change: transform; }
+.intro__grass span:nth-child(even) { background: #0d2418; }
+.intro__stage { position: relative; display: grid; justify-items: center; gap: clamp(20px, 4svh, 40px); }
+.intro__crest { position: relative; width: min(62vw, 50svh, 440px); aspect-ratio: 1; overflow: visible; will-change: transform; animation: intro-pop 420ms cubic-bezier(.2, 1.5, .4, 1) both; }
+.intro--quick .intro__crest { width: min(34vw, 170px); animation-duration: 220ms; }
+@keyframes intro-pop { from { transform: scale(.6); opacity: 0; } }
+.intro__ring { fill: none; stroke: #238b40; stroke-width: 14; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.intro__shield { fill: none; stroke: #a08062; stroke-width: 13; }
+.intro__shield path { stroke-dasharray: 1; stroke-dashoffset: 1; }
+.intro__letter { opacity: 0; transform: translateY(-34px) scale(1.7); transform-box: fill-box; transform-origin: center; transition: transform 260ms cubic-bezier(.2, 1.7, .4, 1), opacity 90ms; }
+.intro__letter.is-on { opacity: 1; transform: none; }
+.intro__tiger { opacity: 0; transform-box: fill-box; transform-origin: 50% 55%; }
+.intro--quick .intro__tiger, .intro--quick .intro__estd { opacity: 1; }
+.intro__estd { opacity: 0; transition: opacity 200ms; }
+.is-in .intro__estd { opacity: 1; }
+.intro__shock { position: absolute; top: 0; left: 50%; width: min(62vw, 50svh, 440px); aspect-ratio: 1; margin-left: calc(min(62vw, 50svh, 440px) / -2); border: 10px solid var(--volt); border-radius: 50%; opacity: 0; }
+.intro__words { display: grid; place-items: center; min-height: 5.5rem; text-align: center; }
+.intro__words > * { grid-area: 1 / 1; }
+.intro__minute { font: 850 clamp(3.25rem, 8vw, 5rem)/1 var(--font-primary); font-stretch: 62%; font-variant-numeric: tabular-nums; color: var(--volt); transition: opacity 120ms; }
+.is-in .intro__minute { opacity: 0; }
+.intro__motto { font: 900 clamp(1.5rem, 4.4vw, 2.9rem)/1.02 var(--font-primary); font-stretch: 125%; letter-spacing: -.03em; }
+.intro__motto div { opacity: 0; }
+.is-in .intro__motto div { opacity: 1; animation: motto-in 460ms 180ms cubic-bezier(.15, 1.2, .3, 1) backwards; }
+.is-in .intro__motto div + div { --from: 60vw; color: var(--volt); animation-delay: 280ms; }
+@keyframes motto-in { from { transform: translateX(var(--from, -60vw)) skewX(-18deg); opacity: 0; } }
+.intro--quick .intro__words { display: none; }
+
+/* the page waits for the whistle */
+.intro-on { overflow: hidden; }
+.intro-on .hero, .intro-on .hero *, .intro-on .hero::before, .intro-on .hero::after, .intro-on .page-header * { animation-play-state: paused !important; }
+@media print { .intro { display: none; } }

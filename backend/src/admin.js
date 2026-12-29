@@ -1,0 +1,523 @@
+import { HttpError, NUMBER_SETTINGS, addDays, addYear, all, audit, bad, date, dateTime, dmy, email, euro, id, int, json, notify, now, oneOf, optional, price, settings, text, today } from './util.js';
+import { BALANCE, IS_MEMBER, RESERVED, charge, claimPlace, findOrCreatePerson, gameNote, insertPayment, ledgerRow, live, manualPayment, nextTerm, shares, syncAll, watchNumbers } from './payments.js';
+import { codeHash, newCode, playerToken } from './auth.js';
+import { refund } from './sumup.js';
+import { autoTeams, teamNames, teamsFor } from './teams.js';
+import { POSITIONS } from './public.js';
+import { placeFields, whereIs } from './places.js';
+
+const MANUAL = ['cash', 'bank', 'link', 'wix'];
+const METHODS = ['sumup', 'demo', 'sheet', ...MANUAL];
+const KINDS = ['football', 'badminton', 'membership', 'jersey', 'other'];
+const isManager = (ctx) => ctx.user.role === 'manager';
+const pastDate = (v, label) => { if (date(v, label) > today()) throw bad(`${label} can't be in the future.`); return v; };
+
+/* ---------- Sessions ---------- */
+function sessionFields(d) {
+  const f = {
+    sport: oneOf(d.sport, ['football', 'badminton', 'other'], 'Sport'), title: text(d.title, 'Title', 80),
+    starts_at: dateTime(d.starts_at, 'Start'), ends_at: dateTime(d.ends_at, 'End'), venue: text(d.venue, 'Place', 160), ...placeFields(d),
+    pricing: oneOf(d.pricing, ['split', 'fixed'], 'Pricing'), price_cents: price(d.price_cents), pitch_cost_cents: int(d.pitch_cost_cents, 'Pitch cost in cents', 0, 1000000),
+    capacity: int(d.capacity, 'Maximum players', 1, 200), min_players: int(d.min_players ?? 1, 'Players needed', 1, 200),
+  };
+  if (f.min_players > f.capacity) throw bad('Players needed can\'t be more than the maximum players.');
+  if (f.ends_at <= f.starts_at) throw bad('The end must be after the start.');
+  return f;
+}
+const SESSION_SQL = `SELECT s.*,
+  (SELECT COUNT(*) FROM bookings b WHERE b.session_id = s.id AND b.status = 'confirmed') players,
+  (SELECT COUNT(*) FROM bookings b WHERE b.session_id = s.id AND b.status = 'pending' AND b.hold_until > ?1) held,
+  (SELECT COALESCE(-SUM(l.amount_cents), 0) FROM ledger l JOIN bookings b ON b.id = l.booking_id WHERE b.session_id = s.id) charged_cents,
+  (SELECT COALESCE(SUM(e.amount_cents), 0) FROM expenses e WHERE e.session_id = s.id) cost_cents
+  FROM sessions s`;
+/** Managers run the teams and the player list; money stays with the admin. */
+const forUser = (ctx, s) => { s.where = whereIs(s); delete s.teams; if (isManager(ctx)) { delete s.charged_cents; delete s.cost_cents; delete s.pitch_cost_cents; } return s; };
+export const listSessions = async (ctx) => json((await all(ctx.env.DB.prepare(`${SESSION_SQL} ORDER BY s.starts_at DESC LIMIT 300`).bind(now()))).map((s) => forUser(ctx, s)));
+const findSession = async (db, sessionId) => {
+  const s = await db.prepare(`${SESSION_SQL} WHERE s.id = ?2`).bind(now(), sessionId).first();
+  if (!s) throw new HttpError(404, 'Session not found.');
+  return s;
+};
+const unsettled = (s) => { if (s.settled_at) throw new HttpError(409, 'This game has been charged. Undo the charge first.'); return s; };
+
+export async function createSessions(ctx) {
+  const { env: { DB: db }, data } = ctx;
+  const f = sessionFields(data);
+  const weeks = int(data.weeks ?? 1, 'Number of weeks', 1, 26);
+  const confirmed = data.confirmed === true ? now() : null;
+  const shift = (t, w) => addDays(t.slice(0, 10), w * 7) + t.slice(10);
+  const work = Array.from({ length: weeks }, (_, w) => db.prepare(`INSERT INTO sessions (id, sport, title, starts_at, ends_at, venue, eircode, lat, lng, map_url, pricing, price_cents, pitch_cost_cents, capacity, min_players, confirmed_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(id(), f.sport, f.title, shift(f.starts_at, w), shift(f.ends_at, w), f.venue, f.eircode, f.lat, f.lng, f.map_url, f.pricing, f.price_cents, f.pitch_cost_cents, f.capacity, f.min_players, confirmed, now()));
+  await db.batch([...work, audit(ctx, 'Session added', `${gameNote(f)}, ${euro(f.price_cents)}${weeks > 1 ? `, repeated for ${weeks} weeks` : ''}`)]);
+  return json({ created: weeks }, 201);
+}
+
+export async function getSession(ctx) {
+  const db = ctx.env.DB;
+  const s = await findSession(db, ctx.id);
+  const roster = await all(db.prepare(`SELECT b.id, b.person_id, trim(b.name) name, b.status, b.attended, b.free, b.price_cents, pe.position, pe.rating, pe.phone, pe.is_new, ${BALANCE('pe.id')} balance,
+    (SELECT -l.amount_cents FROM ledger l WHERE l.booking_id = b.id) charged_cents
+    FROM bookings b JOIN people pe ON pe.id = b.person_id WHERE b.session_id = ?1 AND (b.status = 'confirmed' OR (b.status = 'pending' AND b.hold_until > ?2)) ORDER BY b.status, b.created_at`).bind(s.id, now()));
+  const t = teamsFor(s, roster.filter((r) => r.status === 'confirmed').map(({ id: pid, name, position, rating }) => ({ id: pid, name, position, rating })));
+  if (isManager(ctx)) for (const r of roster) for (const k of ['balance', 'charged_cents', 'phone', 'price_cents', 'free']) delete r[k];
+  return json({ ...forUser(ctx, s), roster, teams: t.teams, teams_auto: t.auto });
+}
+
+export async function updateSession(ctx) {
+  const { env: { DB: db }, data } = ctx;
+  const old = unsettled(await findSession(db, ctx.id));
+  const f = sessionFields({ ...data, min_players: data.min_players ?? old.min_players });
+  const status = oneOf(data.status, ['open', 'closed', 'cancelled'], 'Status');
+  if (f.capacity < old.players + old.held) throw bad(`${old.players + old.held} places are already taken, so the maximum can't be lower than that.`);
+  const changes = [];
+  if (old.price_cents !== f.price_cents) changes.push(`price ${euro(old.price_cents)} to ${euro(f.price_cents)}`);
+  if (old.pitch_cost_cents !== f.pitch_cost_cents) changes.push(`pitch cost ${euro(old.pitch_cost_cents)} to ${euro(f.pitch_cost_cents)}`);
+  if (old.venue !== f.venue) changes.push(`place ${old.venue} to ${f.venue}`);
+  if (old.status !== status) changes.push(`status ${old.status} to ${status}`);
+  await db.batch([
+    db.prepare('UPDATE sessions SET sport=?, title=?, starts_at=?, ends_at=?, venue=?, eircode=?, lat=?, lng=?, map_url=?, pricing=?, price_cents=?, pitch_cost_cents=?, capacity=?, min_players=?, status=? WHERE id=?')
+      .bind(f.sport, f.title, f.starts_at, f.ends_at, f.venue, f.eircode, f.lat, f.lng, f.map_url, f.pricing, f.price_cents, f.pitch_cost_cents, f.capacity, f.min_players, status, old.id),
+    audit(ctx, 'Session changed', `${gameNote(f)}${changes.length ? `: ${changes.join(', ')}` : ''}`),
+  ]);
+  await watchNumbers(db, old.id);
+  return json({ ok: true });
+}
+
+/** The pitch is booked, so the game goes ahead. Or not after all: back to collecting players. */
+export async function confirmSession(ctx) {
+  const { env: { DB: db }, data } = ctx;
+  const s = unsettled(await findSession(db, ctx.id));
+  if (s.status === 'cancelled') throw new HttpError(409, 'This game is cancelled.');
+  const yes = data.confirmed !== false;
+  const pitch = data.pitch_cost_cents === undefined ? s.pitch_cost_cents : int(data.pitch_cost_cents, 'Pitch cost in cents', 0, 1000000);
+  await db.batch([
+    db.prepare('UPDATE sessions SET confirmed_at = ?, pitch_cost_cents = ? WHERE id = ?').bind(yes ? s.confirmed_at || now() : null, pitch, s.id),
+    audit(ctx, yes ? 'Game confirmed' : 'Game no longer confirmed', `${gameNote(s)}, ${s.players} ${s.players === 1 ? 'player' : 'players'}`),
+  ]);
+  return json({ ok: true });
+}
+
+/** Put players on the list: people already known, or one new name. */
+export async function addPlayers(ctx) {
+  const { env: { DB: db }, data } = ctx;
+  const s = unsettled(await findSession(db, ctx.id));
+  const people = [];
+  if (Array.isArray(data.person_ids)) {
+    if (!data.person_ids.length || data.person_ids.length > 60) throw bad('Choose up to 60 players.');
+    for (const pid of data.person_ids) people.push(await findPerson(db, pid));
+  } else {
+    const { person, created } = await findOrCreatePerson(db, { name: text(data.name, 'Name', 80), email: data.email ? email(data.email) : null, phone: optional(data.phone, 'Phone', 30), position: data.position ? oneOf(data.position, POSITIONS, 'Position') : 'ANY' });
+    if (created && isManager(ctx)) await notify(db, 'new_player', `${ctx.who} added a new player: ${person.name}.`, person.id).run();
+    people.push(person);
+  }
+  const { discount_pct: discount } = await settings(db);
+  let added = 0;
+  for (const p of people) {
+    if (await db.prepare(`SELECT 1 FROM bookings WHERE session_id = ? AND person_id = ? AND status = 'confirmed'`).bind(s.id, p.id).first()) {
+      if (people.length === 1) throw new HttpError(409, `${p.name.trim()} is already on the list.`);
+      continue;
+    }
+    const member = (await db.prepare(`SELECT ${IS_MEMBER('p', '?2')} m FROM people p WHERE p.id = ?1`).bind(p.id, s.starts_at.slice(0, 10)).first()).m;
+    const free = data.free === true && !isManager(ctx);
+    const r = await claimPlace(db, { sessionId: s.id, personId: p.id, name: p.name.trim(), status: 'confirmed', free, price: free ? 0 : Math.round(member ? s.price_cents * (1 - discount / 100) : s.price_cents) }).run();
+    if (!r.meta.changes) throw new HttpError(409, s.status === 'cancelled' ? 'This session is cancelled.' : `This session is full${added ? `. ${added} added` : ''}. Raise the maximum first.`);
+    added++;
+  }
+  await watchNumbers(db, s.id);
+  await audit(ctx, 'Players added', `${gameNote(s)}: ${people.map((p) => p.name.trim()).join(', ')}`).run();
+  return json({ added }, 201);
+}
+
+export async function updateBooking(ctx) {
+  const { env: { DB: db }, data } = ctx;
+  const b = await db.prepare(`SELECT b.*, s.title, s.starts_at, s.settled_at FROM bookings b JOIN sessions s ON s.id = b.session_id WHERE b.id = ?`).bind(ctx.id).first();
+  if (!b || b.status !== 'confirmed') throw new HttpError(404, 'Player not found.');
+  unsettled(b);
+  if (data.remove === true) {
+    await db.batch([db.prepare(`UPDATE bookings SET status = 'cancelled' WHERE id = ?`).bind(b.id), audit(ctx, 'Player removed', `${b.name}, ${gameNote(b)}`)]);
+    await watchNumbers(db, b.session_id);
+  } else {
+    if (![null, true, false].includes(data.attended)) throw bad('Attendance is not valid.');
+    await db.prepare('UPDATE bookings SET attended = ? WHERE id = ?').bind(data.attended === null ? null : Number(data.attended), b.id).run();
+  }
+  return json({ ok: true });
+}
+
+/** Save teams made by hand, go back to automatic ones, or suggest a fresh mix. */
+export async function saveTeams(ctx) {
+  const { env: { DB: db }, data } = ctx;
+  const s = await findSession(db, ctx.id);
+  const roster = await all(db.prepare(`SELECT b.id, trim(b.name) name, pe.position, pe.rating FROM bookings b JOIN people pe ON pe.id = b.person_id WHERE b.session_id = ? AND b.status = 'confirmed' ORDER BY b.created_at`).bind(s.id));
+  if (data.suggest) {
+    const list = autoTeams(roster, int(data.count ?? 2, 'Number of teams', 2, 4), Math.random);
+    return json({ teams: list.map((players, i) => ({ name: teamNames[i], players })) });
+  }
+  let saved = null;
+  if (data.teams !== null) {
+    if (!Array.isArray(data.teams) || data.teams.length < 2 || data.teams.length > 4) throw bad('Make between 2 and 4 teams.');
+    const known = new Set(roster.map((r) => r.id));
+    const seen = new Set();
+    saved = data.teams.map((t) => ({ name: text(t?.name, 'Team name', 30), ids: (Array.isArray(t.ids) ? t.ids : []).filter((x) => known.has(x) && !seen.has(x) && seen.add(x)) }));
+  }
+  const published = data.published === true ? 1 : 0;
+  await db.batch([
+    db.prepare('UPDATE sessions SET teams = ?, teams_published = ? WHERE id = ?').bind(saved && JSON.stringify(saved), published, s.id),
+    audit(ctx, published ? 'Teams published' : saved ? 'Teams saved' : 'Teams set to automatic', gameNote(s)),
+  ]);
+  return json({ ok: true });
+}
+
+export async function settle(ctx) {
+  const { env: { DB: db }, data } = ctx;
+  const s = unsettled(await findSession(db, ctx.id));
+  if (s.status === 'cancelled') throw new HttpError(409, 'This session is cancelled, so nobody is charged.');
+  if (!s.confirmed_at) throw new HttpError(409, 'Confirm this game before charging players.');
+  const terms = {
+    pitch: int(data.pitch_cost_cents, 'Pitch cost in cents', 0, 1000000), surcharge: int(data.surcharge_pct, 'Card fee percentage', 0, 100),
+    discount: int(data.discount_pct, 'Member discount', 0, 100), extra: int(data.extra ?? 0, 'Extra people', 0, 50),
+  };
+  if (s.pricing === 'split' && !terms.pitch) throw bad('Enter the pitch cost to share it.');
+  if (data.preview === true) return json({ shares: await shares(db, s, terms) });
+  if (s.starts_at.slice(0, 10) > today()) throw new HttpError(409, 'This game hasn’t been played yet.');
+  const list = await charge(db, s, terms);
+  await audit(ctx, 'Game charged', `${gameNote(s)}: ${list.length} players, ${euro(list.reduce((t, r) => t + r.cents, 0))}`).run();
+  return json({ charged: list.length });
+}
+export async function unsettle(ctx) {
+  const db = ctx.env.DB;
+  const s = await findSession(db, ctx.id);
+  if (!s.settled_at) throw new HttpError(409, 'This game has not been charged.');
+  await db.batch([
+    db.prepare(`DELETE FROM ledger WHERE kind = 'game' AND booking_id IN (SELECT id FROM bookings WHERE session_id = ?)`).bind(s.id),
+    db.prepare('DELETE FROM expenses WHERE id = ?').bind(`pitch-${s.id}`),
+    db.prepare(`UPDATE sessions SET settled_at = NULL, settle_note = 'hold' WHERE id = ?`).bind(s.id),
+    audit(ctx, 'Charge undone', gameNote(s)),
+  ]);
+  return json({ ok: true });
+}
+
+/* ---------- Payments ---------- */
+function paymentFilter(url) {
+  const q = url.searchParams;
+  const where = [];
+  const args = [];
+  const add = (sql, ...v) => { where.push(sql); args.push(...v); };
+  if (q.get('from')) add('COALESCE(paid_on, substr(created_at,1,10)) >= ?', date(q.get('from'), 'From'));
+  if (q.get('to')) add('COALESCE(paid_on, substr(created_at,1,10)) <= ?', date(q.get('to'), 'To'));
+  if (q.get('kind')) add('kind = ?', oneOf(q.get('kind'), KINDS, 'Type'));
+  if (q.get('method')) add('method = ?', oneOf(q.get('method'), METHODS, 'Method'));
+  if (q.get('unfinished') !== '1') add(`status NOT IN ('pending','expired')`);
+  if (q.get('search')) {
+    const like = `%${q.get('search').slice(0, 80).replace(/[\\%_]/g, '\\$&')}%`;
+    add(`(payer_name LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR person_id IN (SELECT id FROM people WHERE email LIKE ? ESCAPE '\\'))`, like, like, like);
+  }
+  return [where.length ? `WHERE ${where.join(' AND ')}` : '', args];
+}
+const PAYMENT_COLS = `payments.id, person_id, payer_name, (SELECT email FROM people WHERE id = person_id) email, kind, description, amount_cents, fee_cents, refunded_cents, wallet, status, method, created_at, paid_on`;
+export async function listPayments({ env, url }) {
+  const [where, args] = paymentFilter(url);
+  const [rows, total] = await env.DB.batch([
+    env.DB.prepare(`SELECT ${PAYMENT_COLS} FROM payments ${where} ORDER BY COALESCE(paid_on, substr(created_at,1,10)) DESC, created_at DESC LIMIT 200`).bind(...args),
+    env.DB.prepare(`SELECT COUNT(*) n, COALESCE(SUM(CASE WHEN paid_on IS NOT NULL THEN amount_cents - refunded_cents END), 0) sum FROM payments ${where}`).bind(...args),
+  ]);
+  return json({ rows: rows.results, count: total.results[0].n, total_cents: total.results[0].sum });
+}
+/** Money received outside the website. With a player, it goes on their balance; otherwise it is general income. */
+export async function addPayment(ctx) {
+  const { env: { DB: db }, data } = ctx;
+  const person = data.person_id ? await findPerson(db, data.person_id) : null;
+  const p = {
+    personId: person?.id, wallet: Boolean(person), name: person ? person.name.trim() : text(data.name, 'Name', 80), kind: person ? 'football' : oneOf(data.kind, ['football', 'badminton', 'other'], 'Type'),
+    description: person ? optional(data.description, 'Note', 160) || 'Payment to balance' : text(data.description, 'Description', 160),
+    amount: int(data.amount_cents, 'Amount in cents', 1, 10000000), method: oneOf(data.method, MANUAL, 'Method'), paidOn: pastDate(data.paid_on, 'Date'),
+  };
+  await db.batch([...manualPayment(db, p), audit(ctx, 'Payment added', `${p.name}, ${p.description}, ${euro(p.amount)} ${p.method}`)]);
+  return json({ ok: true }, 201);
+}
+
+export async function refundPayment(ctx) {
+  const { env, data } = ctx;
+  const db = env.DB;
+  const p = await db.prepare('SELECT * FROM payments WHERE id = ?').bind(ctx.id).first();
+  if (!p || !['paid', 'partly_refunded'].includes(p.status)) throw new HttpError(409, 'This payment can’t be refunded.');
+  const amount = int(data.amount_cents, 'Refund in cents', 1, p.amount_cents - p.refunded_cents);
+  if (p.method === 'sumup' && !live(env)) throw new HttpError(503, 'SumUp is not connected.');
+  if (p.method === 'sumup' && !p.transaction_id) throw new HttpError(409, 'SumUp has no charge for this payment.');
+  // Record it first, and only if nothing changed since it was read, so a double click can't refund twice.
+  const total = p.refunded_cents + amount;
+  const state = total >= p.amount_cents ? 'refunded' : 'partly_refunded';
+  const claim = await db.prepare(`UPDATE payments SET refunded_cents = ?, status = ? WHERE id = ? AND refunded_cents = ? AND status = ?`).bind(total, state, p.id, p.refunded_cents, p.status).run();
+  if (!claim.meta.changes) throw new HttpError(409, 'This payment was just changed. Reload and check it.');
+  let unsure = false;
+  if (p.method === 'sumup') {
+    try { await refund(env, p.transaction_id, amount); } catch (e) {
+      if (!e.unknown) {
+        await db.prepare('UPDATE payments SET refunded_cents = ?, status = ? WHERE id = ?').bind(p.refunded_cents, p.status, p.id).run();
+        throw e;
+      }
+      unsure = true;
+    }
+  }
+  const work = [db.prepare('INSERT INTO refunds VALUES (?, ?, ?, ?, ?)').bind(id(), p.id, amount, today(), now()), audit(ctx, 'Refund', `${p.payer_name}, ${p.description}, ${euro(amount)} (${p.method})`)];
+  if (p.wallet) work.push(ledgerRow(db, { personId: p.person_id, amount: -amount, kind: 'refund', paymentId: p.id, note: 'Money returned' }));
+  if (state === 'refunded') work.push(...['memberships', 'orders'].map((t) => db.prepare(`UPDATE ${t} SET status = 'cancelled' WHERE payment_id = ?`).bind(p.id)));
+  if (unsure) work.push(notify(db, 'problem', `SumUp did not confirm the ${euro(amount)} refund to ${p.payer_name}. It is recorded here, so check in SumUp that it went out.`, p.person_id));
+  await db.batch(work);
+  return json({ ok: true, warning: unsure ? 'SumUp did not confirm this refund. Check it in SumUp before trying again.' : null });
+}
+
+/* ---------- Players ---------- */
+const findPerson = async (db, personId) => {
+  const p = await db.prepare('SELECT * FROM people WHERE id = ?').bind(String(personId)).first();
+  if (!p) throw new HttpError(404, 'Player not found.');
+  return p;
+};
+const PLAYED = `FROM bookings b JOIN sessions s ON s.id = b.session_id WHERE b.person_id = pe.id AND b.status = 'confirmed' AND s.status != 'cancelled' AND substr(s.starts_at,1,10) <= ?1 AND COALESCE(b.attended, 1) = 1`;
+// People who started a sign-up on the website but never paid or played are left out.
+const PEOPLE_SQL = `SELECT pe.id, trim(pe.name) name, pe.email, pe.phone, pe.position, pe.position_chosen, pe.rating, pe.member_flag, pe.is_new, pe.archived, m.plan_id, m.starts_on, m.ends_on,
+  ${IS_MEMBER('pe', '?1')} member, ${BALANCE('pe.id')} balance, ${RESERVED('pe.id')} reserved, (SELECT COUNT(*) ${PLAYED}) games, (SELECT MAX(substr(s.starts_at,1,10)) ${PLAYED}) last_played,
+  (SELECT COALESCE(SUM(amount_cents - refunded_cents), 0) FROM payments p WHERE p.person_id = pe.id AND p.paid_on IS NOT NULL) spent_cents
+  FROM people pe LEFT JOIN memberships m ON m.id = (SELECT id FROM memberships x WHERE x.person_id = pe.id AND x.status = 'active' ORDER BY (x.starts_on <= ?1 AND x.ends_on >= ?1) DESC, x.ends_on DESC LIMIT 1)
+  WHERE pe.is_new = 0 OR EXISTS (SELECT 1 FROM bookings b WHERE b.person_id = pe.id AND b.status = 'confirmed') OR EXISTS (SELECT 1 FROM payments p WHERE p.person_id = pe.id AND p.paid_on IS NOT NULL)
+  ORDER BY pe.name COLLATE NOCASE`;
+export async function listPeople(ctx) {
+  let rows = await all(ctx.env.DB.prepare(PEOPLE_SQL).bind(today()));
+  if (isManager(ctx)) rows = rows.filter((p) => !p.archived).map(({ id: pid, name, position, position_chosen, rating, games, last_played, is_new }) => ({ id: pid, name, position, position_chosen, rating, games, last_played, is_new }));
+  return json({ today: today(), rows });
+}
+export async function getPerson({ env, id: personId }) {
+  const p = await findPerson(env.DB, personId);
+  return json({ ...p, ledger: await all(env.DB.prepare('SELECT amount_cents, kind, note, on_date FROM ledger WHERE person_id = ? ORDER BY on_date DESC, created_at DESC LIMIT 200').bind(p.id)) });
+}
+export async function addPerson(ctx) {
+  const { env: { DB: db }, data } = ctx;
+  const { person, created } = await findOrCreatePerson(db, { name: text(data.name, 'Name', 80), email: data.email ? email(data.email) : null, phone: optional(data.phone, 'Phone', 30), position: oneOf(data.position, POSITIONS, 'Position') });
+  if (!created) throw new HttpError(409, `${person.name.trim()} is already in the list.`);
+  await audit(ctx, 'Player added', person.name).run();
+  return json({ id: person.id }, 201);
+}
+/** Change only the fields that were sent. Managers may change position and rating. */
+export async function updatePerson(ctx) {
+  const { env: { DB: db }, data } = ctx;
+  const p = await findPerson(db, ctx.id);
+  const set = {};
+  if ('position' in data) set.position = oneOf(data.position, POSITIONS, 'Position');
+  if ('rating' in data) set.rating = int(data.rating, 'Rating', 1, 5);
+  if (!isManager(ctx)) {
+    if ('name' in data) set.name = text(data.name, 'Name', 80);
+    if ('email' in data) set.email = data.email ? email(data.email) : null;
+    if ('phone' in data) set.phone = optional(data.phone, 'Phone', 30);
+    for (const k of ['member_flag', 'archived', 'is_new']) if (k in data) { if (typeof data[k] !== 'boolean') throw bad('That change is not valid.'); set[k] = Number(data[k]); }
+  }
+  const keys = Object.keys(set);
+  if (!keys.length) throw bad('Nothing to change.');
+  if (set.email && await db.prepare('SELECT 1 FROM people WHERE email = ? AND id != ?').bind(set.email, p.id).first()) throw new HttpError(409, 'Another player already has that email. You can merge them instead.');
+  await db.batch([
+    db.prepare(`UPDATE people SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).bind(...Object.values(set), p.id),
+    audit(ctx, 'Player changed', `${p.name.trim()}: ${keys.map((k) => ({ member_flag: 'member discount', is_new: 'checked' }[k] || k)).join(', ')}`),
+  ]);
+  return json({ ok: true });
+}
+export async function updatePositions(ctx) {
+  const { env: { DB: db }, data } = ctx;
+  if (!Array.isArray(data.rows) || !data.rows.length || data.rows.length > 300) throw bad('Send up to 300 players.');
+  const work = data.rows.map((r) => db.prepare('UPDATE people SET position = ?, rating = COALESCE(?, rating) WHERE id = ?').bind(oneOf(r?.position, POSITIONS, 'Position'), r.rating ? int(r.rating, 'Rating', 1, 5) : null, String(r.id)));
+  await db.batch([...work, audit(ctx, 'Positions updated', `${work.length} players`)]);
+  return json({ updated: work.length });
+}
+export async function adjustBalance(ctx) {
+  const { env: { DB: db }, data } = ctx;
+  const p = await findPerson(db, ctx.id);
+  const amount = int(data.amount_cents, 'Amount in cents', -1000000, 1000000);
+  if (!amount) throw bad('Enter an amount.');
+  const note = text(data.note, 'Reason', 160);
+  await db.batch([ledgerRow(db, { personId: p.id, amount, kind: 'adjustment', note }), audit(ctx, 'Balance corrected', `${p.name.trim()}, ${amount > 0 ? '+' : ''}${euro(amount)}: ${note}`)]);
+  return json({ ok: true });
+}
+export async function personLink(ctx) {
+  const { env, data, url } = ctx;
+  const p = await findPerson(env.DB, ctx.id);
+  if (data.renew === true) {
+    p.link_version++;
+    await env.DB.batch([env.DB.prepare('UPDATE people SET link_version = ? WHERE id = ?').bind(p.link_version, p.id), audit(ctx, 'Private link replaced', p.name.trim())]);
+  }
+  // After the # so the browser never sends it to a server or another site.
+  return json({ link: `${url.origin}/pages/play.html#me=${await playerToken(env, p)}` });
+}
+/** The same person twice: move everything from `ctx.id` to `into`, then remove the duplicate. */
+export async function mergePeople(ctx) {
+  const { env: { DB: db }, data } = ctx;
+  const from = await findPerson(db, ctx.id);
+  const into = await findPerson(db, data.into);
+  if (from.id === into.id) throw bad('Choose a different player.');
+  await db.batch([
+    ...['bookings', 'payments', 'ledger', 'memberships', 'orders', 'notifications'].map((t) => db.prepare(`UPDATE ${t} SET person_id = ? WHERE person_id = ?`).bind(into.id, from.id)),
+    db.prepare('DELETE FROM people WHERE id = ?').bind(from.id),
+    db.prepare(`UPDATE people SET email = COALESCE(email, ?), phone = COALESCE(phone, ?), position = CASE position WHEN 'ANY' THEN ? ELSE position END, position_chosen = MAX(position_chosen, ?), member_flag = MAX(member_flag, ?) WHERE id = ?`).bind(from.email, from.phone, from.position, from.position_chosen, from.member_flag, into.id),
+    audit(ctx, 'Players merged', `${from.name.trim()} into ${into.name.trim()}`),
+  ]);
+  return json({ ok: true });
+}
+
+/** Add a member who paid by cash or bank, or an existing Wix member with their original start date. */
+export async function addMembership(ctx) {
+  const { env: { DB: db }, data } = ctx;
+  const plan = await db.prepare('SELECT * FROM plans WHERE id = ?').bind(text(data.plan_id, 'Plan')).first();
+  if (!plan) throw bad('Plan is not valid.');
+  const from = pastDate(data.starts_on, 'Start date');
+  const method = oneOf(data.method, MANUAL, 'Method');
+  const amount = int(data.amount_cents, 'Amount in cents', 1, 100000);
+  if (addYear(from) <= today()) throw bad('That membership would already have ended.');
+  const person = data.person_id ? await findPerson(db, data.person_id) : (await findOrCreatePerson(db, { name: text(data.name, 'Name', 80), email: data.email ? email(data.email) : null, phone: optional(data.phone, 'Phone', 30) })).person;
+  const [start, end] = await nextTerm(db, person.id, from);
+  const paymentId = id();
+  await db.batch([
+    insertPayment(db, { id: paymentId, personId: person.id, name: person.name.trim(), kind: 'membership', description: `${plan.name} (12 months)`, amount, status: 'paid', method, paidOn: from }),
+    db.prepare(`INSERT INTO memberships VALUES (?, ?, ?, ?, 'active', ?, ?, ?)`).bind(id(), person.id, plan.id, paymentId, start, end, now()),
+    audit(ctx, 'Member added', `${person.name.trim()}, ${plan.name}, ${dmy(start)} to ${dmy(end)}, ${euro(amount)} ${method}`),
+  ]);
+  return json({ starts_on: start, ends_on: end }, 201);
+}
+
+/* ---------- Jerseys ---------- */
+export const listOrders = async ({ env }) => json(await all(env.DB.prepare(`SELECT o.*, trim(pe.name) name, pe.phone, pe.email, p.amount_cents, p.paid_on, pr.name product FROM orders o JOIN people pe ON pe.id = o.person_id JOIN payments p ON p.id = o.payment_id JOIN products pr ON pr.id = o.product_id
+  WHERE o.status != 'pending' AND p.paid_on IS NOT NULL ORDER BY o.created_at DESC LIMIT 300`)));
+export async function updateOrder(ctx) {
+  const db = ctx.env.DB;
+  const status = oneOf(ctx.data.status, ['ordered', 'ready', 'delivered'], 'Status');
+  const o = await db.prepare(`SELECT o.*, pe.name FROM orders o JOIN people pe ON pe.id = o.person_id WHERE o.id = ? AND o.status IN ('ordered','ready','delivered')`).bind(ctx.id).first();
+  if (!o) throw new HttpError(404, 'Order not found.');
+  await db.batch([db.prepare('UPDATE orders SET status = ? WHERE id = ?').bind(status, o.id), audit(ctx, 'Jersey order', `${o.name.trim()}, size ${o.size}: ${status}`)]);
+  return json({ ok: true });
+}
+
+/* ---------- Expenses ---------- */
+export const listExpenses = async ({ env }) => json(await all(env.DB.prepare(`SELECT e.*, s.title session_title, s.starts_at session_starts FROM expenses e LEFT JOIN sessions s ON s.id = e.session_id ORDER BY spent_on DESC, e.created_at DESC LIMIT 300`)));
+export async function addExpense(ctx) {
+  const { env, data } = ctx;
+  const e = { on: pastDate(data.spent_on, 'Date'), category: text(data.category, 'Category', 40), description: text(data.description, 'Description', 160), amount: int(data.amount_cents, 'Amount in cents', 1, 10000000) };
+  if (data.session_id) await findSession(env.DB, data.session_id);
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO expenses VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id(), e.on, e.category, e.description, e.amount, data.session_id || null, now()),
+    audit(ctx, 'Expense added', `${e.category}, ${e.description}, ${euro(e.amount)}`),
+  ]);
+  return json({ ok: true }, 201);
+}
+export async function deleteExpense(ctx) {
+  const { env, id: expenseId } = ctx;
+  const e = await env.DB.prepare('SELECT * FROM expenses WHERE id = ?').bind(expenseId).first();
+  if (!e) throw new HttpError(404, 'Expense not found.');
+  if (e.id.startsWith('pitch-')) throw new HttpError(409, 'This cost came from charging a game. Undo the charge on that session instead.');
+  await env.DB.batch([env.DB.prepare('DELETE FROM expenses WHERE id = ?').bind(expenseId), audit(ctx, 'Expense deleted', `${e.category}, ${e.description}, ${euro(e.amount_cents)}`)]);
+  return json({ ok: true });
+}
+
+/* ---------- Prices and settings ---------- */
+export const listPlans = async ({ env }) => json(await all(env.DB.prepare('SELECT * FROM plans ORDER BY sort')));
+const itemFields = (d) => {
+  if (typeof d.active !== 'boolean') throw bad('Availability is not valid.');
+  return [text(d.name, 'Name', 60), text(d.description, 'Description', 200), int(d.price_cents, 'Price in cents', 100, 100000), Number(d.active)];
+};
+export async function updatePlan(ctx) {
+  const db = ctx.env.DB;
+  const old = await db.prepare('SELECT * FROM plans WHERE id = ?').bind(ctx.id).first();
+  if (!old) throw new HttpError(404, 'Plan not found.');
+  const f = itemFields(ctx.data);
+  await db.batch([db.prepare('UPDATE plans SET name = ?, description = ?, price_cents = ?, active = ? WHERE id = ?').bind(...f, old.id), audit(ctx, 'Plan changed', `${f[0]}: ${euro(old.price_cents)} to ${euro(f[2])}, ${f[3] ? 'on sale' : 'hidden'}`)]);
+  return json({ ok: true });
+}
+export async function addPlan(ctx) {
+  const db = ctx.env.DB;
+  const f = itemFields(ctx.data);
+  await db.batch([db.prepare('INSERT INTO plans (id, name, description, price_cents, active, sort) SELECT ?, ?, ?, ?, ?, COALESCE(MAX(sort), 0) + 1 FROM plans').bind(`plan-${id().slice(0, 8)}`, ...f), audit(ctx, 'Plan added', `${f[0]}, ${euro(f[2])}`)]);
+  return json({ ok: true }, 201);
+}
+export const listProducts = async ({ env }) => json(await all(env.DB.prepare('SELECT * FROM products')));
+export async function updateProduct(ctx) {
+  const db = ctx.env.DB;
+  const old = await db.prepare('SELECT * FROM products WHERE id = ?').bind(ctx.id).first();
+  if (!old) throw new HttpError(404, 'Item not found.');
+  const f = itemFields(ctx.data);
+  const sizes = text(ctx.data.sizes, 'Sizes', 120).split(',').map((x) => x.trim()).filter(Boolean).join(',');
+  if (!sizes) throw bad('Enter at least one size.');
+  await db.batch([db.prepare('UPDATE products SET name = ?, description = ?, price_cents = ?, active = ?, sizes = ? WHERE id = ?').bind(...f, sizes, old.id), audit(ctx, 'Jersey changed', `${euro(old.price_cents)} to ${euro(f[2])}, sizes ${sizes}, ${f[3] ? 'on sale' : 'hidden'}`)]);
+  return json({ ok: true });
+}
+const LIMITS = { owe_limit_cents: 20000, cancel_hours: 168, surcharge_pct: 100, discount_pct: 100, fee_pct: 20, auto_charge_hours: 168, teams_hours: 72 };
+export const getSettings = async ({ env }) => json({ ...await settings(env.DB), sumup: live(env) });
+export async function updateSettings(ctx) {
+  const db = ctx.env.DB;
+  const old = await settings(db);
+  const work = [];
+  const changed = [];
+  for (const [k, v] of Object.entries(ctx.data)) {
+    if (!(k in old)) throw bad('That setting does not exist.');
+    let value = v;
+    if (k === 'fee_pct') { if (typeof v !== 'number' || !(v >= 0 && v <= 20)) throw bad('The SumUp fee must be between 0 and 20%.'); }
+    else if (NUMBER_SETTINGS.includes(k)) int(v, 'That number', 0, LIMITS[k]);
+    else { value = text(v, 'Link', 300); if (!/^https:\/\/[^\s"'<>]+$/.test(value)) throw bad('Links must start with https://'); }
+    if (value !== old[k]) { changed.push(`${k.replace(/_(cents|pct)$/, '').replace(/_/g, ' ')}: ${old[k]} to ${value}`); work.push(db.prepare('UPDATE settings SET value = ? WHERE key = ?').bind(String(value), k)); }
+  }
+  if (work.length) await db.batch([...work, audit(ctx, 'Settings changed', changed.join(', '))]);
+  return json({ ok: true });
+}
+
+/* ---------- Managers, alerts, activity ---------- */
+export const listStaff = async ({ env }) => json(await all(env.DB.prepare('SELECT id, name, created_at FROM staff ORDER BY name')));
+export async function addStaff(ctx) {
+  const { env, data } = ctx;
+  const name = text(data.name, 'Name', 60);
+  const code = newCode();
+  await env.DB.batch([env.DB.prepare('INSERT INTO staff VALUES (?, ?, ?, ?)').bind(id(), name, await codeHash(env, code), now()), audit(ctx, 'Manager added', name)]);
+  return json({ code }, 201); // shown once; only a hash is kept
+}
+export async function removeStaff(ctx) {
+  const db = ctx.env.DB;
+  const s = await db.prepare('SELECT * FROM staff WHERE id = ?').bind(ctx.id).first();
+  if (!s) throw new HttpError(404, 'Manager not found.');
+  await db.batch([db.prepare('DELETE FROM staff WHERE id = ?').bind(s.id), audit(ctx, 'Manager removed', s.name)]);
+  return json({ ok: true });
+}
+export async function listNotifications({ env }) {
+  const [rows, n] = await env.DB.batch([
+    env.DB.prepare(`SELECT n.*, pe.is_new FROM notifications n LEFT JOIN people pe ON pe.id = n.person_id ORDER BY n.at DESC LIMIT 60`),
+    env.DB.prepare('SELECT COUNT(*) n FROM notifications WHERE is_read = 0'),
+  ]);
+  return json({ rows: rows.results, unread: n.results[0].n });
+}
+export async function readNotifications({ env }) {
+  await env.DB.prepare('UPDATE notifications SET is_read = 1 WHERE is_read = 0').run();
+  return json({ ok: true });
+}
+export const listAudit = async ({ env }) => json(await all(env.DB.prepare('SELECT at, who, action, detail FROM audit ORDER BY id DESC LIMIT 100')));
+export async function checkPayments({ env }) { await syncAll(env); return json({ ok: true }); }
+
+/* ---------- Export ---------- */
+/** Names come from the public, so stop spreadsheets treating them as formulas. */
+const cell = (v) => {
+  let s = v === null || v === undefined ? '' : String(v);
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
+};
+const csv = (rows) => {
+  const head = Object.keys(rows[0] || { 'No records': 1 });
+  return '\ufeff' + [head.map(cell).join(','), ...rows.map((r) => head.map((h) => cell(r[h])).join(','))].join('\r\n');
+};
+export async function exportCsv({ env, url, id: what }) {
+  let rows;
+  if (what === 'payments') {
+    const [where, args] = paymentFilter(url);
+    rows = (await all(env.DB.prepare(`SELECT ${PAYMENT_COLS} FROM payments ${where} ORDER BY COALESCE(paid_at, created_at) DESC`).bind(...args)))
+      .map((p) => ({ Date: p.paid_on || p.created_at.slice(0, 10), Name: p.payer_name, Email: p.email, Type: p.kind, Description: p.description, 'Amount (EUR)': p.amount_cents / 100, 'Refunded (EUR)': p.refunded_cents / 100, 'Estimated card fee (EUR)': p.fee_cents / 100, Status: p.status, Method: p.method, Reference: p.id }));
+  } else if (what === 'people') {
+    rows = (await all(env.DB.prepare(PEOPLE_SQL).bind(today())))
+      .map((p) => ({ Name: p.name, 'Balance (EUR)': p.balance / 100, Position: p.position, Rating: p.rating, Member: p.member ? 'yes' : 'no', Email: p.email, Phone: p.phone, Plan: p.plan_id, 'Member until': p.ends_on, Games: p.games, 'Last played': p.last_played, 'Total paid (EUR)': p.spent_cents / 100 }));
+  } else if (what === 'participation') {
+    rows = (await all(env.DB.prepare(`SELECT s.starts_at, s.title, s.sport, s.venue, trim(b.name) name, b.attended, b.free, (SELECT -l.amount_cents FROM ledger l WHERE l.booking_id = b.id) cents FROM bookings b JOIN sessions s ON s.id = b.session_id WHERE b.status = 'confirmed' ORDER BY s.starts_at DESC, b.created_at`)))
+      .map((b) => ({ Date: b.starts_at.slice(0, 10), Session: b.title, Sport: b.sport, Venue: b.venue, Player: b.name, Attended: b.attended === null ? '' : b.attended ? 'yes' : 'no', 'Charged (EUR)': b.cents === null ? '' : b.cents / 100 }));
+  } else if (what === 'balances') {
+    rows = (await all(env.DB.prepare('SELECT l.on_date, trim(pe.name) name, l.kind, l.note, l.amount_cents FROM ledger l JOIN people pe ON pe.id = l.person_id ORDER BY l.on_date DESC, l.created_at DESC')))
+      .map((l) => ({ Date: l.on_date, Player: l.name, Type: l.kind, Note: l.note, 'Amount (EUR)': l.amount_cents / 100 }));
+  } else throw new HttpError(404, 'Not found.');
+  return new Response(csv(rows), { headers: { 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store', 'content-disposition': `attachment; filename="basci-${what}-${today()}.csv"` } });
+}
