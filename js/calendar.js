@@ -36,7 +36,7 @@
         ];
         for (const w of window.CLUB_WEEK || []) {
             for (let on = T.next(w.weekday); Date.parse(on) < limit; on = T.next(w.weekday, new Date(Date.parse(on) + 864e5).toISOString().slice(0, 10))) {
-                if (!events.some((e) => (e.on === on && e.kind === w.kind) || e.game?.moved_from?.slice(0, 10) === on)) events.push({ ...w, on, start: null, end: null, weekly: true });
+                if (!T.off.has(on) && !events.some((e) => (e.on === on && e.kind === w.kind) || e.game?.moved_from?.slice(0, 10) === on)) events.push({ ...w, on, start: null, end: null, weekly: true });
             }
         }
         events.sort((a, b) => a.on.localeCompare(b.on));
@@ -153,6 +153,7 @@
         }
     }
     draw();
-    let drawn = JSON.stringify(games);
-    T.live((list) => { if (!list || JSON.stringify(list) === drawn) return; drawn = JSON.stringify(list); games = list; gather(); draw(); });
+    const state = (list) => JSON.stringify([list, [...T.off]]);
+    let drawn = state(games);
+    T.live((list) => { if (!list || state(list) === drawn) return; drawn = state(list); games = list; gather(); draw(); });
 })();

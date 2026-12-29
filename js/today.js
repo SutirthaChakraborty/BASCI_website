@@ -29,16 +29,24 @@ window.Today = (() => {
     /** Games open for booking. null means there is no booking service here (for example on GitHub Pages). */
     let asking, known;
     const current = (list) => (Array.isArray(list) ? list.filter((g) => at(g.ends_at) > now()) : null);
-    const ask = () => fetch('/api/sessions').then((r) => (r.ok ? r.json() : null)).then(current).catch(() => null);
-    const games = () => (asking ||= ask().then((list) => { known = JSON.stringify(list); return list; }));
+    const off = new Set(); // weekly dates that were called off
+    const read = (path) => fetch(path).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    async function ask() {
+        const [list, days] = await Promise.all([read('/api/sessions'), read('/api/days-off')]);
+        if (Array.isArray(days)) { off.clear(); for (const d of days) off.add(d); }
+        return current(list);
+    }
+    const games = () => (asking ||= ask().then((list) => { known = state(list); return list; }));
+
+    const state = (list) => JSON.stringify([list, [...off]]);
 
     /* What is changed in Club Admin shows on pages that are already open, within a minute or when the visitor comes back to them. */
     const watching = [];
     async function refresh(always = false) {
         await games();
         const list = await ask();
-        if (!list || (!always && JSON.stringify(list) === known)) return; // nothing new, or no connection for a moment
-        known = JSON.stringify(list);
+        if (!list || (!always && state(list) === known)) return; // nothing new, or no connection for a moment
+        known = state(list);
         asking = Promise.resolve(list);
         for (const fn of watching) try { fn(list); } catch (err) { console.error('BASCI: refresh failed', err); }
     }
@@ -47,5 +55,5 @@ window.Today = (() => {
     setInterval(() => { if (watching.length && !document.hidden) refresh(); }, 60000);
     document.addEventListener('visibilitychange', () => { if (watching.length && !document.hidden) refresh(); });
 
-    return { day, real, number, now, at, say, daysTo, inWords, next, games, live, refresh, pick: (list, salt = 0) => list[(((number + salt) % list.length) + list.length) % list.length] };
+    return { day, real, number, now, at, say, daysTo, inWords, next, games, off, live, refresh, pick: (list, salt = 0) => list[(((number + salt) % list.length) + list.length) % list.length] };
 })();

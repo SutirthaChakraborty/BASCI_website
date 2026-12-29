@@ -309,7 +309,27 @@
             past.length ? card('Past and cancelled', null, table(['Date', 'Event', 'Type', '#People', ...(isAdmin() ? ['#Collected', '#Costs', '#Left'] : ['']), ''], past.map((s) => [longDay(s.starts_at.slice(0, 10)), button(s.title, () => openSession(s.id), 'textlink'), kindOf(s), s.players, ...(!isAdmin() ? [s.status === 'cancelled' ? pill('Cancelled', 'bad') : ''] : [s.status === 'cancelled' ? pill('Cancelled', 'bad') : euro(s.collected_cents), euro(s.cost_cents), s.status === 'cancelled' ? '–' : euro(s.collected_cents - s.cost_cents)]), button('Open', () => openSession(s.id), 'small')]))) : null,
         ];
     }
-    const addButtons = () => el('div', { cls: 'bar' }, button('+ Saturday game', act(() => addGame(6)), 'primary'), button('+ Wednesday practice', act(() => addGame(3)), 'primary'), button('+ Other game', act(() => addGame())), button('+ Event', () => addEvent()), isAdmin() && button('+ Member', act(() => memberForm())), button('Ask who’s free', askForm));
+    /* ---------- The games that add themselves every week ---------- */
+    const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const weeklyForm = (w) => gameForm(`Every ${WEEKDAYS[w.weekday]}`, [
+        { name: 'starts', label: 'Starts', type: 'time', value: w.starts }, { name: 'ends', label: 'Ends', type: 'time', value: w.ends },
+        { name: 'venue', label: 'Usual place', value: w.venue, full: true, placeholder: 'Type a name, an Eircode, or paste a map link' },
+        { name: 'price_cents', label: 'Price for each player (€)', type: 'money', value: w.price_cents, hint: 'Paid when signing up. The real share is worked out after the game.' }, { name: 'pitch_cost_cents', label: 'Pitch cost (€)', type: 'money', value: w.pitch_cost_cents },
+        { name: 'min_players', label: 'Players needed to go ahead', type: 'number', min: 1, max: 200, value: w.min_players }, { name: 'capacity', label: 'Most players', type: 'number', min: 1, max: 200, value: w.capacity },
+        { name: 'active', label: 'Add this game every week?', options: [['yes', 'Yes, by itself'], ['no', 'No, stop adding it']], value: w.active ? 'yes' : 'no', full: true },
+        { name: 'title', label: 'Name', value: w.title, full: true, more: true }, { name: 'weeks', label: 'Weeks ahead on the website', type: 'number', min: 1, max: 8, value: w.weeks, more: true },
+        { name: 'eircode', label: 'Eircode', value: w.eircode, required: false, more: true }, { name: 'map_url', label: 'Map link', value: w.map_url, required: false, more: true, full: true }, { name: 'lat', type: 'hidden', value: w.lat, required: false }, { name: 'lng', type: 'hidden', value: w.lng, required: false }],
+    async (v) => {
+        const r = await admin('PUT', '/weekly/' + w.weekday, { ...v, active: v.active === 'yes', min_players: Number(v.min_players), capacity: Number(v.capacity), weeks: Number(v.weeks), lat: v.lat ? Number(v.lat) : null, lng: v.lng ? Number(v.lng) : null });
+        const kept = r.kept ? ` ${count(r.kept, 'game')} that people joined or someone changed ${r.kept === 1 ? 'stays' : 'stay'} as ${r.kept === 1 ? 'it is' : 'they are'}.` : '';
+        done(v.active === 'yes' ? `Saved. ${WEEKDAYS[w.weekday]}s are on the website for the next ${count(Number(v.weeks), 'week')}.${kept}` : `Stopped. No more ${WEEKDAYS[w.weekday]} games are added.${kept}`);
+    }, 'Save', 'This is the usual game. To change just one week, open that game and press Move or Edit.');
+    const weeklyCard = (weekly) => card('Every week', 'These games go on the website by themselves. Move or cancel any single week from its own page.', table(['When', 'Place and price', ''], weekly.map((w) => [
+        [el('strong', {}, WEEKDAYS[w.weekday]), el('small', { cls: 'nowrap' }, w.starts ? `${w.starts}–${w.ends}` : ''), !w.active ? pill('Off') : w.starts ? pill('On', 'good') : pill('Time needed', 'warn')],
+        [w.venue, el('small', {}, `${euro(w.price_cents)} a player, pitch ${euro(w.pitch_cost_cents)}, ${w.min_players} to ${w.capacity} players`)],
+        button(w.starts ? 'Change' : 'Set the time', () => weeklyForm(w), w.starts ? 'small' : 'small primary')])));
+
+    const addButtons = () => el('div', { cls: 'bar' }, button('+ Event', () => addEvent(), 'primary'), button('+ Extra game', act(() => addGame())), isAdmin() && button('+ Member', act(() => memberForm())), button('Ask who’s free', askForm));
 
     /* ---------- Who's free? ---------- */
     const pollDay = (d) => `${day(d, { weekday: 'short', day: 'numeric', month: 'short' })}${d.length > 10 ? `, ${time(d)}` : ''}`;
@@ -340,11 +360,12 @@
 
     /* ---------- Home: what needs doing ---------- */
     async function home() {
-        const [list, asks, alerts] = await Promise.all([admin('GET', '/sessions'), admin('GET', '/polls'), isAdmin() ? admin('GET', '/notifications') : { unread: 0, rows: [] }]);
+        const [list, asks, weekly, alerts] = await Promise.all([admin('GET', '/sessions'), admin('GET', '/polls'), admin('GET', '/weekly'), isAdmin() ? admin('GET', '/notifications') : { unread: 0, rows: [] }]);
         const web = list.filter((s) => s.source === 'web' && s.status !== 'cancelled');
         const next = web.filter((s) => s.starts_at.slice(0, 10) >= todayIso()).reverse();
         const job = (text, label, run) => el('li', {}, el('span', {}, text), button(label, run, 'primary'));
         const jobs = [
+            ...weekly.filter((w) => w.active && !w.starts).map((w) => job(`What time is ${w.title}? Once it’s set, the game goes on the website every week by itself.`, 'Set the time', () => weeklyForm(w))),
             ...next.filter((s) => !s.confirmed_at && s.players >= s.min_players).map((s) => job(`${s.title}, ${day(s.starts_at)} has ${count(s.players, 'player')}. ${s.event ? 'Confirm it' : 'Book the pitch and confirm it'}.`, 'Open game', () => openSession(s.id))),
             ...web.filter((s) => isAdmin() && !s.settled_at && s.settle_note === 'hold' && s.starts_at.slice(0, 10) <= todayIso()).map((s) => job(`${s.title}, ${day(s.starts_at)} hasn’t been charged.`, 'Open game', () => openSession(s.id))),
             alerts.unread ? job(`${count(alerts.unread, 'new alert')}: ${alerts.rows[0].message}`, 'See alerts', () => $('alerts').click()) : null,
@@ -355,7 +376,7 @@
                 el('div', {}, bar ? pill(s.players >= s.min_players ? 'Ready to confirm' : 'Collecting players', s.players >= s.min_players ? 'warn' : '') : pill('Confirmed', 'good'), s.moved_from ? pill('Moved') : null),
                 el('p', {}, el('b', {}, bar ? (s.players >= s.min_players ? `${count(s.players, s.event ? 'person' : 'player', s.event ? 'people' : 'players')} signed up, ${s.min_players} needed` : `${s.players} of ${s.min_players} ${s.event ? 'people' : 'players'} needed`) : `${s.players} of ${s.capacity} places taken`), s.held ? `, ${s.held} paying now` : ''),
                 el('div', { cls: 'meter', 'aria-hidden': 'true' }, el('i', { style: `width:${Math.min(100, Math.round(s.players / (bar ? s.min_players : s.capacity) * 100))}%` })),
-                el('div', { cls: 'bar' }, button('Open', () => openSession(s.id), 'primary'), s.status === 'open' ? whatsapp(invite(s), 'Share', 'button') : null));
+                el('div', { cls: 'bar' }, button('Open', () => openSession(s.id), 'primary'), button('Move', () => moveForm(s)), s.status === 'open' ? whatsapp(invite(s), 'Share', 'button') : null));
         };
         return [
             el('div', { cls: 'bar' }, el('h1', {}, isAdmin() ? 'What needs doing' : `Hello ${user.name}`)),
@@ -367,17 +388,18 @@
     }
     async function sessions(id) {
         if (id) return manage(id);
-        const [list, asks] = await Promise.all([admin('GET', '/sessions'), admin('GET', '/polls')]);
+        const [list, asks, weekly] = await Promise.all([admin('GET', '/sessions'), admin('GET', '/polls'), admin('GET', '/weekly')]);
         const now = todayIso();
         const state = (s) => (s.status === 'cancelled' ? pill('Cancelled', 'bad') : s.settled_at ? pill('Charged', 'good') : s.starts_at.slice(0, 10) < now ? pill('Not charged yet', 'warn') : !s.confirmed_at ? (s.players >= s.min_players ? pill('Ready to confirm', 'warn') : pill(`${s.players} of ${s.min_players} needed`)) : s.status === 'open' ? pill('Confirmed', 'good') : pill('Closed', 'warn'));
         const row = (s) => [[el('strong', { cls: 'nowrap' }, day(s.starts_at)), el('small', { cls: 'nowrap' }, when(s))], [button(s.title, () => openSession(s.id), 'textlink'), el('small', {}, s.venue)],
-            s.source === 'sheet' ? s.players : `${s.players}/${s.capacity}${s.held ? ` +${s.held} paying` : ''}`, ...(isAdmin() ? [s.settled_at ? euro(s.charged_cents) : '–', s.cost_cents ? euro(s.cost_cents) : '–'] : []), state(s), button('Open', () => openSession(s.id), 'small')];
+            s.source === 'sheet' ? s.players : `${s.players}/${s.capacity}${s.held ? ` +${s.held} paying` : ''}`, ...(isAdmin() ? [s.settled_at ? euro(s.charged_cents) : '–', s.cost_cents ? euro(s.cost_cents) : '–'] : []), state(s), el('div', { cls: 'bar' }, button('Open', () => openSession(s.id), 'small'), s.source === 'web' && s.status === 'open' && !s.settled_at && s.starts_at.slice(0, 10) >= now ? button('Move', () => moveForm(s), 'small') : null)];
         const heads = ['When', 'Game', '#Players', ...(isAdmin() ? ['#Charged', '#Costs'] : []), 'Status', ''];
         const next = list.filter((s) => s.starts_at.slice(0, 10) >= now).reverse();
         return [
             el('div', { cls: 'bar' }, el('h1', {}, 'Games'), addButtons()),
             pollCards(asks),
-            card('Coming up', null, table(heads, next.map(row), 'No games planned. Add one and it appears on the website.')),
+            weeklyCard(weekly),
+            card('Coming up', null, table(heads, next.map(row), 'No games planned. Set the weekly times above, or add an extra game.')),
             card('Past games', null, table(heads, list.filter((s) => s.starts_at.slice(0, 10) < now).map(row))),
         ];
     }
@@ -412,7 +434,8 @@
                 shareable && whatsapp(message(), 'Share on WhatsApp', `button ${waiting && enough ? '' : 'primary'}`),
                 shareable && button(s.price_cents ? 'Copy payment link' : 'Copy link', act(() => copy(gameLink(s), 'Link copied.'))),
                 editable && button(s.event ? 'Add people' : 'Add players', () => addPlayers(s)),
-                editable && s.source === 'web' && button('Move to another day', () => moveForm(s))),
+                editable && s.source === 'web' && button('Move to another day', () => moveForm(s)),
+                editable && s.source === 'web' && !past && button('Change price', () => openForm('Change price', [{ name: 'price_cents', label: 'Price for each person (€)', type: 'money', value: s.price_cents, full: true, hint: '0 means free.' }, ...(s.event ? [] : [{ name: 'pitch_cost_cents', label: 'Pitch cost (€)', type: 'money', value: s.pitch_cost_cents, full: true }])], async (v) => { await update(v); done('Price changed. The website shows it now.'); }, 'Save', s.players || s.held ? 'People already signed up keep the price they signed up for until the game is charged.' : 'For this one only. To change every week, go to Games, Every week.'))),
             el('details', { cls: 'more' }, el('summary', {}, s.event ? 'More for this event' : 'More for this game'), el('div', { cls: 'bar' },
                 shareable && button('Copy message', act(() => copy(message(), 'Copied. Paste it anywhere.'))),
                 past && button('Place, times and note', () => recordForm(s)),
@@ -488,7 +511,6 @@
     /* ---------- Game log ---------- */
     let logYear = 'all', logView = 'games';
     const hours = (m) => (m === null || m === undefined ? '–' : `${Number((m / 60).toFixed(2))} h`);
-    const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     async function log() {
         const span = logYear === 'all' ? {} : { from: `${logYear}-01-01`, to: `${logYear}-12-31` };
         const q = new URLSearchParams(span);
@@ -533,7 +555,7 @@
         { name: 'day', label: 'New date', type: 'date', value: s.starts_at.slice(0, 10), min: todayIso(), full: true }, { name: 'start', label: 'Starts', type: 'time', value: s.starts_at.slice(11) }, { name: 'end', label: 'Ends', type: 'time', value: s.ends_at.slice(11) },
         { name: 'venue', label: 'Place', value: s.venue, full: true }, { name: 'confirmed', label: 'Is the pitch booked for the new time?', options: [['no', 'Not yet'], ['yes', 'Yes, the game is on']], value: s.confirmed_at ? 'yes' : 'no', full: true }],
     async (v) => { await admin('POST', `/sessions/${s.id}/move`, { starts_at: `${v.day}T${v.start}`, ends_at: `${v.day}T${v.end}`, venue: v.venue, confirmed: v.confirmed === 'yes' }); done('Moved. Copy the message to tell the group.'); }, 'Move game',
-    `${s.roster.length ? `${count(s.roster.length, 'player')} stay signed up. Anyone who can’t make the new time can leave on the website, and what they paid stays on their balance. ` : ''}The website shows the new time.`);
+    `${s.players ? `${count(s.players, 'player')} ${s.players === 1 ? 'stays' : 'stay'} signed up. Anyone who can’t make the new time can leave on the website, and what they paid stays on their balance. ` : ''}The website shows the new time.`);
 
     async function addPlayers(s) {
         const people = (await admin('GET', '/people')).rows.filter((p) => !p.archived && !s.roster.some((r) => r.person_id === p.id));

@@ -37,7 +37,8 @@
     function sessions(games) {
         const open = (games || []).filter((g) => g.sport === 'football' && !g.event);
         const list = (window.CLUB_WEEK || []).map((w) => {
-            const on = T.next(w.weekday);
+            let on = T.next(w.weekday);
+            while (T.off.has(on)) on = T.next(w.weekday, new Date(Date.parse(on) + 864e5).toISOString().slice(0, 10)); // called off this week
             const was = (g) => g.moved_from?.slice(0, 10) === on; // this week's session, moved to another day
             const game = open.find(was) || open.find((g) => !g.moved_from && new Date(`${g.starts_at.slice(0, 10)}T12:00Z`).getUTCDay() === w.weekday && T.daysTo(g.starts_at) < 14);
             return { on: game ? game.starts_at.slice(0, 10) : on, title: w.title, where: game ? game.venue : w.where, game };

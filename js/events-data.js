@@ -28,6 +28,6 @@ window.CLUB_EVENTS = [
  * Once a game on that day is opened for booking in Club Admin, its real time, place and price show instead.
  */
 window.CLUB_WEEK = [
-    { weekday: 3, title: 'Coached session', kind: 'football', where: 'Astropark Tallaght', note: 'Practice with a coach. Check the time in the WhatsApp group.' },
-    { weekday: 6, title: 'Saturday football', kind: 'football', where: 'Coolmine Sports & Leisure Centre, Clonsilla', note: 'The weekly game. Check the time in the WhatsApp group.' }
+    { weekday: 3, title: 'Coached session', kind: 'football', where: 'Astropark Tallaght', note: 'Practice with a coach. Sign-up opens about four weeks before.' },
+    { weekday: 6, title: 'Saturday football', kind: 'football', where: 'Coolmine Sports & Leisure Centre, Clonsilla', note: 'The weekly game. Sign-up opens about four weeks before.' }
 ];

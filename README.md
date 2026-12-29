@@ -121,6 +121,7 @@ npm test                                     # end-to-end tests
 - The admin password is in `backend/.dev.vars`. Never commit that file.
 - Club Admin has two kinds of login. The Super Admin can do everything. A Captain/Coach runs games and events only, and never sees money, contacts or member details. Add them, or change their passwords, in Settings → Who can sign in.
 - Events added in Club Admin are highlighted on the homepage and the Events page until they end (`js/highlights.js`). Members who agreed appear on the homepage and the Team page (`js/members.js`). Open pages pick up changes within a minute.
+- The Saturday and Wednesday games add themselves four weeks ahead (`backend/src/weekly.js`, every ten minutes). Times, price and place are under Club Admin → Games → Every week, for both logins. A game that was moved or cancelled is never added again for the same date.
 - `/g/<first 8 characters of a game's id>` is the short link for WhatsApp. It shows the game's name, time and price in the chat and opens it ready to pay (`backend/src/share.js`; preview pictures in `assets/images/share/`).
 - Avatars are drawn in the browser (`js/club/profile.js`); the photo is never uploaded.
 - Without SumUp keys, payments use a practice checkout that only works on localhost.

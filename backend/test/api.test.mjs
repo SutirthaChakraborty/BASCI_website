@@ -97,6 +97,33 @@ test('secrets and backend files are never served', async () => {
   for (const p of ['/.dev.vars', '/backend/.dev.vars', '/backend/private/import.sql', '/backend/src/index.js', '/.git/config']) assert.equal((await fetch(BASE + p)).status, 404, p);
   assert.equal((await fetch(BASE + '/demo-checkout?ref=x')).status, 404, 'practice checkout is off once SumUp is set');
 });
+test('the Saturday and Wednesday games add themselves, and can be moved, changed or cancelled by either login', async () => {
+  const wd = (d) => new Date(d + 'T12:00Z').getUTCDay();
+  const games = async (n) => (await admin('GET', '/sessions')).data.filter((s) => s.slot && wd(s.slot) === n && s.title.startsWith('Auto')).sort((a, b) => a.slot.localeCompare(b.slot));
+  const plan = (o = {}) => ({ title: 'Auto Tuesday', starts: '19:00', ends: '20:30', venue: 'Astropark', price_cents: 500, pitch_cost_cents: 7000, capacity: 20, min_players: 10, weeks: 4, ...o });
+  const usual = (await admin('GET', '/weekly')).data; assert.deepEqual(usual.map((w) => [w.weekday, w.starts]), [[3, null], [6, null]], 'nothing is made up before the times are known');
+  await cron(); assert.equal((await admin('GET', '/sessions')).data.filter((s) => s.title === 'Saturday football').length, 0);
+  await admin('POST', '/staff', { name: 'Week Coach', password: 'Runs-The-Weeks' }); const c = (await api('POST', '/api/admin/login', { password: 'Runs-The-Weeks', role: 'captain' }, { 'cf-connecting-ip': '10.8.0.1' })).headers.get('set-cookie').split(';')[0];
+  for (const bad of [{ starts: '7pm' }, { starts: '21:00' }, { min_players: 30 }, { weeks: 40 }, { venue: '' }]) assert.equal((await admin('PUT', '/weekly/2', plan(bad), c)).status, 400, JSON.stringify(bad));
+  assert.equal((await admin('PUT', '/weekly/9', plan(), c)).status, 400); assert.equal((await api('PUT', '/api/admin/weekly/2', plan())).status, 401);
+  const n = wd(day(3)); // three days from now; this test runs first, so the calendar is still empty
+  let r = await admin('PUT', '/weekly/' + n, plan(), c); assert.equal(r.status, 200); assert.equal(r.data.added, 4); let g = await games(n); assert.equal(g.length, 4);
+  assert.deepEqual([g[0].starts_at.slice(11), g[0].venue, g[0].price_cents, g[0].confirmed_at, g[0].min_players], ['19:00', 'Astropark', 500, null, 10]); assert.ok((await live(g[0])).open, 'on the website');
+  await cron(); await cron(); assert.equal((await games(n)).length, 4, 'never twice');
+  // moved to the day after by a coach: people stay, and the old date is not filled again
+  await book(g[0], 'Mia Moves'); await pay(); const to = new Date(Date.parse(g[0].slot) + 864e5).toISOString().slice(0, 10);
+  assert.equal((await admin('POST', `/sessions/${g[0].id}/move`, { starts_at: to + 'T18:00', ends_at: to + 'T19:00' }, c)).status, 200); const m = await live(g[0]); assert.deepEqual([m.starts_at, m.players.length, m.moved_from.slice(0, 10)], [to + 'T18:00', 1, g[0].slot]);
+  // cancelled by the Super Admin: stays cancelled, and the site knows the day is off
+  await admin('PUT', '/sessions/' + g[1].id, { ...g[1], status: 'cancelled' }); await cron(); assert.equal((await games(n)).length, 4); assert.ok((await api('GET', '/api/days-off')).data.includes(g[1].slot));
+  // a new usual time changes untouched games only, and their links go on working
+  r = await admin('PUT', '/weekly/' + n, plan({ starts: '20:00', ends: '21:00', weeks: 5 }), c); assert.deepEqual([r.data.changed, r.data.added, r.data.kept], [2, 1, 1]); g = await games(n);
+  assert.deepEqual(g.map((s) => s.starts_at.slice(11)), ['18:00', '19:00', '20:00', '20:00', '20:00']); assert.equal((await api('GET', '/g/' + g[2].id.slice(0, 8))).data.includes(g[2].id), true);
+  // switched off: empty games go, the one people joined stays
+  r = await admin('PUT', '/weekly/' + n, plan({ starts: '20:00', ends: '21:00', active: false })); assert.deepEqual([r.data.removed, r.data.kept], [3, 1]); await cron(); assert.equal((await games(n)).length, 2); assert.equal((await live(g[0])).players.length, 1);
+  // a date that already has a game added by hand is left alone, even after that game is edited to another day
+  const hand = g[3].slot; await one({ starts_at: hand + 'T10:00', ends_at: hand + 'T11:00' }); r = await admin('PUT', '/weekly/' + n, plan({ weeks: 5 })); assert.equal((await games(n)).filter((s) => s.slot === hand).length, 0); assert.equal(r.data.added, 2);
+  await admin('PUT', '/weekly/' + n, plan({ active: false })); await admin('DELETE', '/staff/' + (await admin('GET', '/staff')).data.find((x) => x.name === 'Week Coach').id);
+});
 test('new player: pays, gets a place and a private link, admin is told once', async () => {
   await addKnown('Asha');
   const s = await one();
@@ -497,7 +524,8 @@ test('a Captain/Coach login runs games and events, and nothing else', async () =
   assert.equal((await admin('POST', `/sessions/${s.id}/players`, { person_ids: [pid] }, mc)).status, 201);
   for (const p of ['/people', '/sessions', '/sessions/' + s.id, '/polls']) {
     const x = await admin('GET', p, undefined, mc); assert.equal(x.status, 200, p);
-    assert.ok(!/1234|0851234567|balance|charged|_cost_|"cost_cents|collected|expected|birth|gender|@example/.test(JSON.stringify(x.data).replaceAll('pitch_cost_cents', '')), p);
+    // the amount as a number, so a random id that happens to contain 1234 doesn't count
+    const leak = JSON.stringify(x.data).replaceAll('pitch_cost_cents', '').match(/.{0,40}(:-?1234\b|0851234567|balance|charged|_cost_|"cost_cents|collected|expected|birth|gender|@example).{0,20}/); assert.equal(leak?.[0], undefined, p);
   }
   // games and events, from start to finish
   const e = { sport: 'other', event: 'other', event_label: 'Quiz night', title: 'Captain’s quiz', starts_at: day(9) + 'T19:00', ends_at: day(9) + 'T22:00', venue: 'Lucan', pricing: 'fixed', price_cents: 0, pitch_cost_cents: 0, capacity: 40, min_players: 1 };

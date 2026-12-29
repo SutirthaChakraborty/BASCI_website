@@ -57,7 +57,10 @@ export async function createSessions(ctx) {
   const shift = (t, w) => addDays(t.slice(0, 10), w * 7) + t.slice(10);
   const work = Array.from({ length: weeks }, (_, w) => db.prepare(`INSERT INTO sessions (event, event_label, about, id, sport, title, starts_at, ends_at, venue, eircode, lat, lng, map_url, pricing, price_cents, pitch_cost_cents, capacity, min_players, confirmed_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .bind(f.event, f.event_label, f.about, id(), f.sport, f.title, shift(f.starts_at, w), shift(f.ends_at, w), f.venue, f.eircode, f.lat, f.lng, f.map_url, f.pricing, f.price_cents, f.pitch_cost_cents, f.capacity, f.min_players, confirmed, now()));
-  await db.batch([...work, audit(ctx, 'Session added', `${gameNote(f)}, ${euro(f.price_cents)}${weeks > 1 ? `, repeated for ${weeks} weeks` : ''}`)]);
+  // A game added by hand takes that date, so the weekly games don't add another one.
+  const fill = db.prepare(`UPDATE sessions SET slot = substr(starts_at, 1, 10) WHERE slot IS NULL AND source = 'web' AND sport = 'football' AND event IS NULL AND status != 'cancelled' AND starts_at >= ?1
+    AND NOT EXISTS (SELECT 1 FROM sessions o WHERE o.id != sessions.id AND (o.slot = substr(sessions.starts_at, 1, 10) OR (o.slot IS NULL AND o.rowid < sessions.rowid AND substr(o.starts_at, 1, 10) = substr(sessions.starts_at, 1, 10))))`).bind(today());
+  await db.batch([...work, fill, audit(ctx, 'Session added', `${gameNote(f)}, ${euro(f.price_cents)}${weeks > 1 ? `, repeated for ${weeks} weeks` : ''}`)]);
   return json({ created: weeks }, 201);
 }
 

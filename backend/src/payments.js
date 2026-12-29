@@ -216,8 +216,9 @@ export async function charge(db, s, terms) {
 export async function dropUnconfirmed(env) {
   const db = env.DB;
   for (const s of await all(db.prepare(`SELECT * FROM sessions WHERE confirmed_at IS NULL AND status != 'cancelled' AND starts_at <= ? LIMIT 10`).bind(irishNow()))) {
+    const empty = s.slot && !(await db.prepare('SELECT 1 FROM bookings WHERE session_id = ?').bind(s.id).first()); // a weekly game nobody joined needs no alert
     await db.batch([db.prepare(`UPDATE sessions SET status = 'cancelled' WHERE id = ?`).bind(s.id),
-      notify(db, 'problem', `${gameNote(s)} was never confirmed, so it was cancelled when its start time passed. Nobody was charged, and what players paid is on their balance.`)]);
+      ...empty ? [] : [notify(db, 'problem', `${gameNote(s)} was never confirmed, so it was cancelled when its start time passed. Nobody was charged, and what players paid is on their balance.`)]]);
   }
 }
 /** Charge games that finished a while ago, so nobody has to remember to. */

@@ -5,6 +5,7 @@ import * as open from './public.js';
 import * as admin from './admin.js';
 import { insights } from './insights.js';
 import { findPlaces } from './places.js';
+import { addWeekly, daysOff, getWeekly, saveWeekly } from './weekly.js';
 import * as polls from './polls.js';
 import * as records from './records.js';
 import { avatarImage } from './profile.js';
@@ -24,6 +25,7 @@ const routes = [
   ['GET', '/api/plans', open.plans, 'anyone'],
   ['GET', '/api/club', open.club, 'anyone'],
   ['GET', '/api/sessions', open.sessions, 'anyone'],
+  ['GET', '/api/days-off', daysOff, 'anyone'],
   ['GET', '/api/members', open.members, 'anyone'],
   ['GET', '/api/avatar/:id', avatarImage, 'anyone'],
   ['POST', '/api/book', open.book, 'anyone'],
@@ -54,6 +56,8 @@ const routes = [
 
   ['GET', '/api/admin/insights', insights],
   ['GET', '/api/admin/places', findPlaces, 'captain'],
+  ['GET', '/api/admin/weekly', getWeekly, 'captain'],
+  ['PUT', '/api/admin/weekly/:id', saveWeekly, 'captain'],
   ['POST', '/api/admin/sessions', admin.createSessions, 'captain'],
   ['PUT', '/api/admin/sessions/:id', admin.updateSession, 'captain'],
   ['POST', '/api/admin/sessions/:id/confirm', admin.confirmSession, 'captain'],
@@ -139,5 +143,6 @@ export default {
     await syncAll(env);
     await dropUnconfirmed(env);
     await chargeFinished(env);
+    await addWeekly(env);
   },
 };
