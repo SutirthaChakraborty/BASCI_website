@@ -22,6 +22,11 @@ function configured(env) {
   }
 }
 
+/** What the Super Admin can switch on for a Captain/Coach login, on top of games and events. */
+export const EXTRAS = ['players', 'money', 'website'];
+/** May this person do something that needs `need`: 'captain' (any login), one of EXTRAS, a list of them (any will do) or 'admin'? */
+export const allowed = (user, need) => user.role === 'admin' || need === 'captain' || [need].flat().some((x) => user.can.includes(x));
+
 /* Staff: the Super Admin's password, plus a separate password for each Captain/Coach login. */
 // Only a hash keyed with the server's secret is stored, so the database alone gives no password away.
 export const codeHash = (env, code) => hmac(env.SESSION_SECRET, `manager:${code}`);
@@ -53,10 +58,11 @@ export async function readStaff(request, env) {
   configured(env);
   const m = (request.headers.get('cookie') || '').match(/(?:^|;\s*)basci_staff=((\d+)\.(admin|captain)\.([\w-]+))\.([0-9a-f]{64})(?:;|$)/);
   if (!m || Number(m[2]) < Date.now() || !same(m[5], await staffMac(env, m[1]))) throw new HttpError(401, 'Please sign in.');
-  if (m[3] === 'admin') return { role: 'admin', name: 'Super Admin' };
-  const row = await env.DB.prepare('SELECT name FROM staff WHERE id = ?').bind(m[4]).first(); // a removed login, or an old password, stops working at once
+  if (m[3] === 'admin') return { role: 'admin', name: 'Super Admin', can: [...EXTRAS] };
+  // Read on every request, so a removed login, an old password or a permission taken away stops working at once.
+  const row = await env.DB.prepare('SELECT name, can FROM staff WHERE id = ?').bind(m[4]).first();
   if (!row) throw new HttpError(401, 'Please sign in.');
-  return { role: 'captain', name: row.name };
+  return { role: 'captain', name: row.name, can: row.can.split(',').filter((x) => EXTRAS.includes(x)) };
 }
 
 /* Players: a private link instead of a password. */

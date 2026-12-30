@@ -3,6 +3,7 @@ import { HttpError, addYear, all, audit, bad, date, dateTime, dmy, email, euro, 
 import { findOrCreatePerson, gameNote, insertPayment, nextTerm } from './payments.js';
 import { MANUAL, findPerson, findSession, pastDate } from './admin.js';
 import { AVATAR, profileOf, profileWork, readProfile } from './profile.js';
+import { allowed } from './auth.js';
 
 /* ---------- Game log ---------- */
 const LOG_SQL = `SELECT s.id, s.title, s.sport, s.event, s.event_label, s.starts_at, s.ends_at, s.venue, s.source, s.status, s.note, s.settled_at, s.pitch_cost_cents, s.confirmed_at,
@@ -163,9 +164,9 @@ async function expenseFields(db, d) {
 export async function addExpense(ctx) {
   const db = ctx.env.DB;
   const e = { ...await expenseFields(db, ctx.data), added_by: ctx.who || 'Super Admin' };
-  const captain = ctx.user.role === 'captain';
+  // Without Money, a Captain/Coach can only say what they spent on one of their games. The Super Admin sees it and pays them back.
+  const captain = !allowed(ctx.user, 'money');
   if (captain) {
-    // A Captain/Coach can only say what they spent on one of their games. The Super Admin sees it and pays them back.
     if (!e.session_id) throw bad('Choose the game or event this was for.');
     Object.assign(e, { to_pay: 1, paid_by: e.paid_by || ctx.who });
   }

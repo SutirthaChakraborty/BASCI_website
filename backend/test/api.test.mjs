@@ -640,6 +640,62 @@ test('a Captain/Coach login runs games and events, and nothing else', async () =
   for (const n of ['Captain', 'Coach']) await admin('DELETE', '/staff/' + (await row(n)).id);
   assert.equal((await admin('GET', '/sessions', undefined, again)).status, 401, 'a removed login loses access at once');
 });
+test('the Super Admin chooses what each Captain/Coach login can use, and it applies at once', async () => {
+  const made = await admin('POST', '/staff', { name: 'Perm Coach', can: ['players'] }); assert.equal(made.status, 201);
+  const r = await api('POST', '/api/admin/login', { password: made.data.code, role: 'captain' }, { 'cf-connecting-ip': `10.8.0.${ip++ & 255}` }); const c = r.headers.get('set-cookie').split(';')[0];
+  const sid = async () => (await admin('GET', '/staff')).data.find((x) => x.name === 'Perm Coach');
+  const set = async (can) => { const x = await admin('PUT', `/staff/${(await sid()).id}/can`, { can }); assert.equal(x.status, 200); assert.deepEqual((await admin('GET', '/me', undefined, c)).data.can, can, 'no new sign-in needed'); };
+  const get = (p) => admin('GET', p, undefined, c); const code = async (m, p, d) => (await admin(m, p, d, c)).status;
+  assert.deepEqual((await sid()).can, ['players']); assert.deepEqual((await admin('GET', '/me', undefined, c)).data.can, ['players']);
+  for (const can of [['everything'], 'players', ['players', 'admin']]) assert.equal((await admin('PUT', `/staff/${(await sid()).id}/can`, { can })).status, 400);
+  assert.equal(await code('PUT', `/staff/${(await sid()).id}/can`, { can: ['money'] }), 403, 'a login can’t give itself more');
+
+  const s = await past({ title: 'Perm game', sport: 'badminton' }); await addKnown('Perm Player', { phone: '0867654321', birth_day: 3, birth_month: 4, age: 30, gender: 'woman' }); const pid = (await person('Perm Player')).id;
+  await admin('POST', `/people/${pid}/adjust`, { amount_cents: -4321, note: 'x' }); await admin('POST', `/sessions/${s.id}/players`, { person_ids: [pid] });
+  const money = /:-?4321\b|"balance|charged_cents|"cost_cents|collected|expected|spent_cents|"ledger|amount_cents/, details = /0867654321|birth_|"gender|"email/;
+  const sees = async (p) => JSON.stringify((await get(p)).data).replaceAll('pitch_cost_cents', '');
+
+  // Players only: contact details and profiles, nothing about money
+  for (const p of ['/people', `/people/${pid}`, `/sessions/${s.id}`, '/sessions']) { const t = await sees(p); assert.equal(t.match(money)?.[0], undefined, `players only, ${p}`); }
+  assert.match(await sees('/people'), /0867654321/); assert.match(await sees(`/people/${pid}`), /birth_day/); assert.match(await sees(`/sessions/${s.id}`), /0867654321/);
+  assert.equal(await code('PATCH', `/people/${pid}`, { phone: '0861111111', member_flag: true }), 200); let p = await person('Perm Player'); assert.deepEqual([p.phone, p.member_flag], ['0861111111', 0], 'the member discount goes with Money');
+  assert.equal(await code('POST', '/people', { name: 'Added By Coach', position: 'ANY' }), 201); assert.equal(await code('POST', '/positions', { rows: [{ id: pid, position: 'DEF' }] }), 200);
+  const csv = await get('/export/people'); assert.equal(csv.status, 200); assert.doesNotMatch(String(csv.data), /Balance|Total paid/); assert.match(String(csv.data), /Perm Player/);
+  for (const [m, x] of [['GET', '/payments'], ['GET', '/expenses'], ['GET', '/insights'], ['GET', '/memberships'], ['GET', '/export/payments'], ['GET', '/export/costs'], ['GET', '/settings'], ['GET', '/team'], ['POST', `/people/${pid}/adjust`], ['POST', '/payments'], ['POST', `/sessions/${s.id}/settle`]]) assert.equal(await code(m, x), 403, `players only: ${m} ${x}`);
+
+  // Money only: balances and the books, but not players' contact details
+  await set(['money']);
+  for (const x of ['/people', `/sessions/${s.id}`]) { const t = await sees(x); assert.match(t, /-4321/, x); assert.equal(t.match(details)?.[0], undefined, `money only, ${x}`); }
+  for (const x of ['/payments', '/expenses', '/insights', '/memberships', '/orders', '/plans', '/products', '/log', '/export/payments', '/settings']) assert.equal((await get(x)).status, 200, x);
+  for (const [m, x, d] of [['GET', `/people/${pid}`], ['GET', '/export/people'], ['POST', '/people', { name: 'No', position: 'ANY' }], ['GET', '/team'], ['PUT', '/settings', { discount_pct: 50 }], ['PUT', '/settings', { notice_text: 'Hi' }]]) assert.equal(await code(m, x, d), 403, `money only: ${m} ${x}`);
+  assert.equal(await code('POST', '/payments', { person_id: pid, amount_cents: 4321, method: 'cash', paid_on: day(0) }), 201); assert.equal((await person('Perm Player')).balance, 0);
+  assert.equal(await code('PATCH', `/people/${pid}`, { member_flag: true, phone: '0', archived: true }), 200); p = await person('Perm Player'); assert.deepEqual([p.member_flag, p.phone, p.archived], [1, '0861111111', 0]);
+  assert.equal(await code('POST', '/expenses', { description: 'Printer ink', amount_cents: 900, category: 'Other', spent_on: day(0) }), 201, 'any cost, not only for a game');
+  const ink = (await admin('GET', '/expenses')).data.find((e) => e.description === 'Printer ink'); assert.equal(ink.to_pay, 0); assert.equal(ink.added_by, 'Perm Coach');
+  assert.equal(await code('PUT', '/expenses/' + ink.id, { ...ink, amount_cents: 950 }), 200);
+
+  // Website only
+  await set(['website']);
+  assert.equal(await code('PUT', '/settings', { notice_text: 'Pitch closed on Saturday' }), 200); assert.equal((await api('GET', '/api/site')).data.notice.text, 'Pitch closed on Saturday');
+  assert.equal(await code('PUT', '/settings', { discount_pct: 50 }), 403, 'the club’s rules stay with the Super Admin'); assert.equal(await code('PUT', '/settings', { notice_text: '', owe_limit_cents: 0 }), 403);
+  assert.equal((await api('GET', '/api/site')).data.notice.text, 'Pitch closed on Saturday', 'nothing is half saved');
+  const tm = await admin('POST', '/team', { section: 'coach', name: 'Web Coach', role: 'Coach' }, c); assert.equal(tm.status, 201); const web = (await get('/team')).data.find((x) => x.name === 'Web Coach'); assert.equal(await code('DELETE', '/team/' + web.id), 200);
+  for (const [m, x] of [['GET', '/payments'], ['GET', `/people/${pid}`], ['GET', '/expenses']]) assert.equal(await code(m, x), 403, `website only: ${m} ${x}`);
+  await admin('PUT', '/settings', { notice_text: '' });
+
+  // Everything switched on is still not the Super Admin
+  await set(['players', 'money', 'website']);
+  const pay = (await admin('GET', '/payments')).data.rows.find((x) => x.person_id === pid);
+  for (const [m, x] of [['POST', `/payments/${pay.id}/refund`], ['DELETE', '/payments/' + pay.id], ['DELETE', '/expenses/' + ink.id], ['POST', `/people/${pid}/merge`], ['POST', `/people/${pid}/link`], ['GET', '/staff'], ['POST', '/staff'], ['GET', '/backup'], ['GET', '/audit'], ['GET', '/notifications'], ['POST', '/plans'], ['PUT', '/plans/x'], ['PUT', '/products/x']]) assert.equal(await code(m, x), 403, `never: ${m} ${x}`);
+  assert.match(await sees(`/people/${pid}`), /"ledger/);
+  assert.ok((await admin('GET', '/audit')).data.some((a) => a.action === 'Captain/Coach permissions changed' && /Perm Coach: games, events, players, money, website/.test(a.detail)));
+
+  // Taken away again: it stops on the very next request
+  await set([]);
+  for (const x of ['/payments', `/people/${pid}`, '/team', '/settings']) assert.equal((await get(x)).status, 403, x);
+  assert.equal((await get('/sessions')).status, 200);
+  await admin('DELETE', '/expenses/' + ink.id); await admin('DELETE', '/staff/' + (await sid()).id);
+});
 test('members give their details, are 18 or over, and appear on the website when they agree', async () => {
   const join_ = (o, token) => visitor('/api/join', { plan_id: 'adult', ...DETAILS, name: 'Ana Silva', email: 'ana@example.com', ...o }, token);
   const wall = async (n) => (await api('GET', '/api/members')).data.find((m) => m.name === n);

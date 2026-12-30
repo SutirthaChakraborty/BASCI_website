@@ -1,7 +1,7 @@
 import { checkSiteSetting, isSiteSetting } from './website.js';
 import { HttpError, NUMBER_SETTINGS, addDays, addYear, all, audit, bad, date, dateTime, dmy, email, euro, id, int, irishNow, json, notify, now, oneOf, optional, price, settings, text, today } from './util.js';
 import { BALANCE, IS_MEMBER, RESERVED, charge, claimPlace, findOrCreatePerson, gameNote, insertPayment, ledgerRow, live, manualPayment, nextTerm, shares, syncAll, watchNumbers } from './payments.js';
-import { codeHash, isAdminPassword, newCode, playerToken } from './auth.js';
+import { EXTRAS, allowed, codeHash, isAdminPassword, newCode, playerToken } from './auth.js';
 import { AVATAR, ageOf, profileOf, profileWork, readProfile } from './profile.js';
 import { refund } from './sumup.js';
 import { autoTeams, teamNames, teamsFor } from './teams.js';
@@ -13,6 +13,8 @@ export const MANUAL = ['cash', 'bank', 'link', 'wix'];
 const METHODS = ['sumup', 'demo', 'sheet', ...MANUAL];
 const KINDS = ['football', 'badminton', 'membership', 'jersey', 'other'];
 const isCaptain = (ctx) => ctx.user.role === 'captain';
+/** The Super Admin, or a Captain/Coach login with this switched on. */
+const has = (ctx, extra) => allowed(ctx.user, extra);
 export const pastDate = (v, label) => { if (date(v, label) > today()) throw bad(`${label} can't be in the future.`); return v; };
 
 /* ---------- Sessions ---------- */
@@ -41,7 +43,7 @@ const SESSION_SQL = `SELECT s.*,
   CASE WHEN s.event IS NOT NULL AND s.status != 'cancelled' THEN (SELECT COALESCE(SUM(b.price_cents - ${OWING}), 0) FROM bookings b WHERE ${PAYING}) END collected_cents
   FROM sessions s`;
 /** Captains set a game's price and pitch cost, but what comes in and goes out stays with the Super Admin. */
-const forUser = (ctx, s) => { s.where = whereIs(s); delete s.teams; if (isCaptain(ctx)) { delete s.charged_cents; delete s.cost_cents; delete s.expected_cents; delete s.collected_cents; } return s; };
+const forUser = (ctx, s) => { s.where = whereIs(s); delete s.teams; if (!has(ctx, 'money')) { delete s.charged_cents; delete s.cost_cents; delete s.expected_cents; delete s.collected_cents; } return s; };
 export const listSessions = async (ctx) => json((await all(ctx.env.DB.prepare(`${SESSION_SQL} ORDER BY s.starts_at DESC LIMIT 300`).bind(now()))).map((s) => forUser(ctx, s)));
 export const findSession = async (db, sessionId) => {
   const s = await db.prepare(`${SESSION_SQL} WHERE s.id = ?2`).bind(now(), sessionId).first();
@@ -76,7 +78,8 @@ export async function getSession(ctx) {
       + CASE WHEN s.status != 'cancelled' AND s.settled_at IS NULL AND b.free = 0 AND b.status = 'confirmed' THEN b.price_cents ELSE 0 END)) ELSE 0 END refundable_cents
     FROM bookings b JOIN people pe ON pe.id = b.person_id JOIN sessions s ON s.id = b.session_id LEFT JOIN payments p ON p.id = b.payment_id WHERE b.session_id = ?1 AND (b.status = 'confirmed' OR (b.status = 'pending' AND b.hold_until > ?2)) ORDER BY b.status, b.created_at`).bind(s.id, now()));
   const t = teamsFor(s, roster.filter((r) => r.status === 'confirmed').map(({ id: pid, name, position, rating }) => ({ id: pid, name, position, rating })));
-  if (isCaptain(ctx)) for (const r of roster) for (const k of ['balance', 'charged_cents', 'phone', 'price_cents', 'free', 'payment_id', 'paid_cents', 'refunded_cents', 'method', 'refundable_cents', 'owing_cents']) delete r[k];
+  if (!has(ctx, 'money')) for (const r of roster) for (const k of ['balance', 'charged_cents', 'price_cents', 'free', 'payment_id', 'paid_cents', 'refunded_cents', 'method', 'refundable_cents', 'owing_cents']) delete r[k];
+  if (!has(ctx, 'players')) for (const r of roster) delete r.phone;
   // What was spent on this game. A Captain/Coach sees what they can add to: the list, not the club's other money.
   const costs = await all(db.prepare('SELECT id, spent_on, category, description, amount_cents, paid_by, paid_to, to_pay, note, added_by FROM expenses WHERE session_id = ? ORDER BY spent_on, created_at').bind(s.id));
   return json({ ...forUser(ctx, s), roster, costs, teams: t.teams, teams_auto: t.auto });
@@ -160,7 +163,7 @@ export async function addPlayers(ctx) {
       continue;
     }
     const member = (await db.prepare(`SELECT ${IS_MEMBER('p', '?2')} m FROM people p WHERE p.id = ?1`).bind(p.id, s.starts_at.slice(0, 10)).first()).m;
-    const free = data.free === true && !isCaptain(ctx);
+    const free = data.free === true && has(ctx, 'money');
     const r = await claimPlace(db, { sessionId: s.id, personId: p.id, name: p.name.trim(), status: 'confirmed', free, price: free ? 0 : Math.round(member ? s.price_cents * (1 - discount / 100) : s.price_cents) }).run();
     if (!r.meta.changes) throw new HttpError(409, s.status === 'cancelled' ? 'This session is cancelled.' : `This session is full${added ? `. ${added} added` : ''}. Raise the maximum first.`);
     added++;
@@ -325,11 +328,21 @@ const PEOPLE_SQL = `SELECT pe.id, trim(pe.name) name, pe.email, pe.phone, pe.pos
   ORDER BY pe.name COLLATE NOCASE`;
 export async function listPeople(ctx) {
   let rows = await all(ctx.env.DB.prepare(PEOPLE_SQL).bind(today()));
-  if (isCaptain(ctx)) rows = rows.filter((p) => !p.archived).map(({ id: pid, name, position, position_chosen, rating, games, last_played, is_new }) => ({ id: pid, name, position, position_chosen, rating, games, last_played, is_new }));
+  // Without Players: just enough to pick someone for a game. Without Money: nothing about what anyone paid or owes.
+  if (!has(ctx, 'players')) rows = rows.filter((p) => !p.archived).map(({ id: pid, name, position, position_chosen, rating, games, last_played, is_new, balance, reserved, member }) => ({ id: pid, name, position, position_chosen, rating, games, last_played, is_new, ...(has(ctx, 'money') ? { balance, reserved, member } : {}) }));
+  else if (!has(ctx, 'money')) for (const p of rows) for (const k of MONEY_KEYS) delete p[k];
   return json({ today: today(), rows });
 }
-export async function getPerson({ env, id: personId }) {
+const MONEY_KEYS = ['balance', 'reserved', 'spent_cents'];
+export async function getPerson(ctx) {
+  const { env, id: personId } = ctx;
   const p = await findPerson(env.DB, personId);
+  if (!has(ctx, 'money')) {
+    const h = await historyOf(env.DB, p.id);
+    p.avatar = (await env.DB.prepare('SELECT id FROM avatars WHERE person_id = ?').bind(p.id).first())?.id;
+    const plain = (list, ...drop) => list.map((x) => Object.fromEntries(Object.entries(x).filter(([k]) => !drop.includes(k))));
+    return json({ ...p, ...profileOf(p), games: plain(h.games, 'charged_cents', 'free'), memberships: plain(h.memberships, 'amount_cents'), orders: plain(h.orders, 'amount_cents') });
+  }
   p.avatar = (await env.DB.prepare('SELECT id FROM avatars WHERE person_id = ?').bind(p.id).first())?.id;
   return json({ ...p, ...profileOf(p), ledger: await all(env.DB.prepare('SELECT amount_cents, kind, note, on_date FROM ledger WHERE person_id = ? ORDER BY on_date DESC, created_at DESC LIMIT 200').bind(p.id)), ...(await historyOf(env.DB, p.id)) });
 }
@@ -348,11 +361,13 @@ export async function updatePerson(ctx) {
   let set = {}, avatar;
   if ('position' in data) set.position = oneOf(data.position, POSITIONS, 'Position');
   if ('rating' in data) set.rating = int(data.rating, 'Rating', 1, 5);
-  if (!isCaptain(ctx)) {
+  // The member discount changes what people pay, so it goes with Money. Anything a login may not change is left as it was.
+  if ('member_flag' in data && has(ctx, 'money')) { if (typeof data.member_flag !== 'boolean') throw bad('That change is not valid.'); set.member_flag = Number(data.member_flag); }
+  if (has(ctx, 'players')) {
     if ('name' in data) set.name = text(data.name, 'Name', 80);
     if ('email' in data) set.email = data.email ? email(data.email) : null;
     if ('phone' in data) set.phone = optional(data.phone, 'Phone', 30);
-    for (const k of ['member_flag', 'archived', 'is_new']) if (k in data) { if (typeof data[k] !== 'boolean') throw bad('That change is not valid.'); set[k] = Number(data[k]); }
+    for (const k of ['archived', 'is_new']) if (k in data) { if (typeof data[k] !== 'boolean') throw bad('That change is not valid.'); set[k] = Number(data[k]); }
     const more = readProfile(data);
     set = { ...set, ...more.set };
     avatar = more.avatar;
@@ -446,6 +461,7 @@ export async function updateProduct(ctx) {
 }
 const LIMITS = { owe_limit_cents: 20000, cancel_hours: 168, surcharge_pct: 100, discount_pct: 100, fee_pct: 20, auto_charge_hours: 168, teams_hours: 72 };
 export const getSettings = async ({ env }) => json({ ...await settings(env.DB), sumup: live(env) });
+/** A Captain/Coach with Website may change what the website says; the club's rules and prices stay with the Super Admin. */
 export async function updateSettings(ctx) {
   const db = ctx.env.DB;
   const old = await settings(db);
@@ -453,6 +469,7 @@ export async function updateSettings(ctx) {
   const changed = [];
   for (const [k, v] of Object.entries(ctx.data)) {
     if (!(k in old)) throw bad('That setting does not exist.');
+    if (ctx.user.role !== 'admin' && !((isSiteSetting(k) || k === 'whatsapp') && has(ctx, 'website'))) throw new HttpError(403, 'Only the Super Admin can change that.');
     let value = v;
     if (isSiteSetting(k)) value = checkSiteSetting(k, v);
     else if (k === 'fee_pct') { if (typeof v !== 'number' || !(v >= 0 && v <= 20)) throw bad('The SumUp fee must be between 0 and 20%.'); }
@@ -465,12 +482,25 @@ export async function updateSettings(ctx) {
 }
 
 /* ---------- Captain/Coach logins, alerts, activity ---------- */
-export const listStaff = async ({ env }) => json(await all(env.DB.prepare('SELECT id, name, created_at FROM staff ORDER BY name')));
+const canList = (v) => { if (!Array.isArray(v) || v.some((x) => !EXTRAS.includes(x))) throw bad('That permission is not valid.'); return EXTRAS.filter((x) => v.includes(x)); };
+const CAN_WORDS = { players: 'players', money: 'money', website: 'website' };
+const canText = (list) => (list.length ? `games, events, ${list.map((x) => CAN_WORDS[x]).join(', ')}` : 'games and events only');
+export const listStaff = async ({ env }) => json((await all(env.DB.prepare('SELECT id, name, can, created_at FROM staff ORDER BY name'))).map((s) => ({ ...s, can: s.can.split(',').filter(Boolean) })));
+/** Choose what a Captain/Coach login can do. It applies the next time they open a page: nobody has to sign in again. */
+export async function setStaffCan(ctx) {
+  const db = ctx.env.DB;
+  const s = await db.prepare('SELECT * FROM staff WHERE id = ?').bind(ctx.id).first();
+  if (!s) throw new HttpError(404, 'Login not found.');
+  const can = canList(ctx.data.can);
+  await db.batch([db.prepare('UPDATE staff SET can = ? WHERE id = ?').bind(can.join(','), s.id), audit(ctx, 'Captain/Coach permissions changed', `${s.name}: ${canText(can)}`)]);
+  return json({ ok: true });
+}
 export async function addStaff(ctx) {
   const { env, data } = ctx;
   const name = text(data.name, 'Name', 60);
   const { hash, code } = await staffPassword(env, data.password);
-  await env.DB.batch([env.DB.prepare('INSERT INTO staff VALUES (?, ?, ?, ?)').bind(id(), name, hash, now()), audit(ctx, 'Captain/Coach login added', name)]);
+  const can = 'can' in data ? canList(data.can) : [];
+  await env.DB.batch([env.DB.prepare('INSERT INTO staff (id, name, code_hash, created_at, can) VALUES (?, ?, ?, ?, ?)').bind(id(), name, hash, now(), can.join(',')), audit(ctx, 'Captain/Coach login added', `${name}: ${canText(can)}`)]);
   return json({ code }, 201); // a made-up password is shown once; only a hash is kept
 }
 /** The password the Super Admin chose, or a made-up one when none is given. */
@@ -525,7 +555,11 @@ const csv = (rows) => {
   return '\ufeff' + [head.map(cell).join(','), ...rows.map((r) => head.map((h) => cell(r[h])).join(','))].join('\r\n');
 };
 const birthday = (p) => (p.birth_day ? `${p.birth_day}/${p.birth_month}` : null);
-export async function exportCsv({ env, url, id: what }) {
+export async function exportCsv(ctx) {
+  const { env, url, id: what } = ctx;
+  // The players list needs Players; every other sheet is about money.
+  if (!has(ctx, what === 'people' ? 'players' : 'money')) throw new HttpError(403, 'Your login can’t do this. Ask the Super Admin to switch it on.');
+  const money = has(ctx, 'money');
   let rows;
   if (what === 'payments') {
     const [where, args] = paymentFilter(url);
@@ -533,7 +567,7 @@ export async function exportCsv({ env, url, id: what }) {
       .map((p) => ({ Date: p.paid_on || p.created_at.slice(0, 10), Name: p.payer_name, Email: p.email, Type: p.kind, Description: p.description, 'Amount (EUR)': p.amount_cents / 100, 'Refunded (EUR)': p.refunded_cents / 100, 'Estimated card fee (EUR)': p.fee_cents / 100, Status: p.status, Method: p.method, Reference: p.id }));
   } else if (what === 'people') {
     rows = (await all(env.DB.prepare(PEOPLE_SQL).bind(today())))
-      .map((p) => ({ Name: p.name, 'Balance (EUR)': p.balance / 100, Position: p.position, Rating: p.rating, Member: p.member ? 'yes' : 'no', Email: p.email, Phone: p.phone, Birthday: birthday(p), Age: ageOf(p), Gender: p.gender, Size: p.size, Sports: p.interests, Plan: p.plan_id, 'Member until': p.ends_on, Games: p.games, 'Last played': p.last_played, 'Total paid (EUR)': p.spent_cents / 100 }));
+      .map((p) => ({ Name: p.name, ...(money ? { 'Balance (EUR)': p.balance / 100 } : {}), Position: p.position, Rating: p.rating, Member: p.member ? 'yes' : 'no', Email: p.email, Phone: p.phone, Birthday: birthday(p), Age: ageOf(p), Gender: p.gender, Size: p.size, Sports: p.interests, Plan: p.plan_id, 'Member until': p.ends_on, Games: p.games, 'Last played': p.last_played, ...(money ? { 'Total paid (EUR)': p.spent_cents / 100 } : {}) }));
   } else if (what === 'games') {
     rows = await exportGames({ env, url });
   } else if (what === 'costs') {

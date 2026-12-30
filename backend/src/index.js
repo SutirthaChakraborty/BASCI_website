@@ -1,5 +1,5 @@
 import { HttpError, body, clientIp, json, rateLimit } from './util.js';
-import { clearCookie, readStaff, signIn, staffCookie } from './auth.js';
+import { allowed, clearCookie, readStaff, signIn, staffCookie } from './auth.js';
 import { chargeFinished, dropUnconfirmed, syncAll } from './payments.js';
 import * as open from './public.js';
 import * as admin from './admin.js';
@@ -21,8 +21,9 @@ async function login({ request, env, url, data }) {
   return json({ role: user.role }, 200, { 'set-cookie': await staffCookie(env, user, url.protocol === 'https:') });
 }
 
-// Who may use a route: anyone, 'captain' (Captain/Coach logins and the Super Admin) or 'admin', the Super Admin only.
-// Captains run games and events. Money, members, contact details and settings are the Super Admin's.
+// Who may use a route: anyone; 'captain' (every login); 'players', 'money' or 'website', which the Super Admin switches on
+// for a Captain/Coach login (a list means any of them will do); or nothing, which is the Super Admin only.
+// Refunds, deleting, merging, prices, rules, logins and the backup always stay with the Super Admin.
 const routes = [
   ['GET', '/api/plans', open.plans, 'anyone'],
   ['GET', '/api/club', open.club, 'anyone'],
@@ -56,10 +57,10 @@ const routes = [
   ['PATCH', '/api/admin/bookings/:id', admin.updateBooking, 'captain'],
   ['GET', '/api/admin/people', admin.listPeople, 'captain'],
   ['PATCH', '/api/admin/people/:id', admin.updatePerson, 'captain'],
-  ['POST', '/api/admin/positions', admin.updatePositions],
+  ['POST', '/api/admin/positions', admin.updatePositions, 'players'],
   ['GET', '/api/admin/polls', polls.listPolls, 'captain'],
 
-  ['GET', '/api/admin/insights', insights],
+  ['GET', '/api/admin/insights', insights, 'money'],
   ['GET', '/api/admin/places', findPlaces, 'captain'],
   ['GET', '/api/admin/weekly', getWeekly, 'captain'],
   ['PUT', '/api/admin/weekly/:id', saveWeekly, 'captain'],
@@ -70,52 +71,53 @@ const routes = [
   ['POST', '/api/admin/polls', polls.createPoll, 'captain'],
   ['PATCH', '/api/admin/polls/:id', polls.updatePoll, 'captain'],
   ['DELETE', '/api/admin/polls/:id', polls.deletePoll, 'captain'],
-  ['POST', '/api/admin/sessions/:id/settle', admin.settle],
-  ['POST', '/api/admin/sessions/:id/unsettle', admin.unsettle],
-  ['GET', '/api/admin/payments', admin.listPayments],
-  ['POST', '/api/admin/payments', admin.addPayment],
+  ['POST', '/api/admin/sessions/:id/settle', admin.settle, 'money'],
+  ['POST', '/api/admin/sessions/:id/unsettle', admin.unsettle, 'money'],
+  ['GET', '/api/admin/payments', admin.listPayments, 'money'],
+  ['POST', '/api/admin/payments', admin.addPayment, 'money'],
   ['POST', '/api/admin/payments/:id/refund', admin.refundPayment],
-  ['POST', '/api/admin/check-payments', admin.checkPayments],
-  ['POST', '/api/admin/people', admin.addPerson],
-  ['GET', '/api/admin/people/:id', admin.getPerson],
-  ['POST', '/api/admin/people/:id/adjust', admin.adjustBalance],
+  ['POST', '/api/admin/check-payments', admin.checkPayments, 'money'],
+  ['POST', '/api/admin/people', admin.addPerson, 'players'],
+  ['GET', '/api/admin/people/:id', admin.getPerson, 'players'],
+  ['POST', '/api/admin/people/:id/adjust', admin.adjustBalance, 'money'],
   ['POST', '/api/admin/people/:id/link', admin.personLink],
   ['POST', '/api/admin/people/:id/merge', admin.mergePeople],
-  ['GET', '/api/admin/memberships', records.listMemberships],
-  ['POST', '/api/admin/memberships', records.addMembership],
-  ['PATCH', '/api/admin/memberships/:id', records.updateMembership],
-  ['GET', '/api/admin/log', records.gameLog],
-  ['POST', '/api/admin/log/fill', records.fillRecords],
+  ['GET', '/api/admin/memberships', records.listMemberships, 'money'],
+  ['POST', '/api/admin/memberships', records.addMembership, 'money'],
+  ['PATCH', '/api/admin/memberships/:id', records.updateMembership, 'money'],
+  ['GET', '/api/admin/log', records.gameLog, 'money'],
+  ['POST', '/api/admin/log/fill', records.fillRecords, 'money'],
   ['PATCH', '/api/admin/sessions/:id/record', records.updateRecord, 'captain'],
-  ['PATCH', '/api/admin/payments/:id', records.updatePayment],
+  ['PATCH', '/api/admin/payments/:id', records.updatePayment, 'money'],
   ['DELETE', '/api/admin/payments/:id', records.deletePayment],
-  ['GET', '/api/admin/orders', records.listOrders],
-  ['POST', '/api/admin/orders', records.addOrder],
-  ['PATCH', '/api/admin/orders/:id', records.updateOrder],
-  ['GET', '/api/admin/expenses', records.listExpenses],
+  ['GET', '/api/admin/orders', records.listOrders, 'money'],
+  ['POST', '/api/admin/orders', records.addOrder, 'money'],
+  ['PATCH', '/api/admin/orders/:id', records.updateOrder, 'money'],
+  ['GET', '/api/admin/expenses', records.listExpenses, 'money'],
   ['POST', '/api/admin/expenses', records.addExpense, 'captain'],
-  ['PUT', '/api/admin/expenses/:id', records.updateExpense],
+  ['PUT', '/api/admin/expenses/:id', records.updateExpense, 'money'],
   ['DELETE', '/api/admin/expenses/:id', records.deleteExpense],
-  ['GET', '/api/admin/plans', admin.listPlans],
+  ['GET', '/api/admin/plans', admin.listPlans, 'money'],
   ['POST', '/api/admin/plans', admin.addPlan],
   ['PUT', '/api/admin/plans/:id', admin.updatePlan],
-  ['GET', '/api/admin/products', admin.listProducts],
+  ['GET', '/api/admin/products', admin.listProducts, 'money'],
   ['PUT', '/api/admin/products/:id', admin.updateProduct],
-  ['GET', '/api/admin/settings', admin.getSettings],
-  ['PUT', '/api/admin/settings', admin.updateSettings],
+  ['GET', '/api/admin/settings', admin.getSettings, ['money', 'website']],
+  ['PUT', '/api/admin/settings', admin.updateSettings, ['money', 'website']],
   ['GET', '/api/admin/staff', admin.listStaff],
   ['POST', '/api/admin/staff', admin.addStaff],
   ['PATCH', '/api/admin/staff/:id', admin.updateStaff],
+  ['PUT', '/api/admin/staff/:id/can', admin.setStaffCan],
   ['DELETE', '/api/admin/staff/:id', admin.removeStaff],
   ['GET', '/api/admin/notifications', admin.listNotifications],
   ['POST', '/api/admin/notifications/read', admin.readNotifications],
   ['GET', '/api/admin/audit', admin.listAudit],
-  ['GET', '/api/admin/export/:id', admin.exportCsv],
-  ['GET', '/api/admin/team', website.listTeam],
-  ['POST', '/api/admin/team', website.addTeam],
-  ['PUT', '/api/admin/team/:id', website.updateTeam],
-  ['DELETE', '/api/admin/team/:id', website.removeTeam],
-  ['POST', '/api/admin/team/:id/move', website.moveTeam],
+  ['GET', '/api/admin/export/:id', admin.exportCsv, ['players', 'money']],
+  ['GET', '/api/admin/team', website.listTeam, 'website'],
+  ['POST', '/api/admin/team', website.addTeam, 'website'],
+  ['PUT', '/api/admin/team/:id', website.updateTeam, 'website'],
+  ['DELETE', '/api/admin/team/:id', website.removeTeam, 'website'],
+  ['POST', '/api/admin/team/:id/move', website.moveTeam, 'website'],
   ['GET', '/api/admin/backup', website.backup],
 ].map(([method, path, run, role = 'admin']) => ({ method, run, role, re: new RegExp(`^${path.replace(':id', '([\\w-]+)')}$`) }));
 
@@ -132,7 +134,7 @@ async function handle(request, env) {
   let user = null;
   if (route?.role !== 'anyone' && url.pathname.startsWith('/api/admin/')) user = await readStaff(request, env);
   if (!route) throw new HttpError(404, 'Not found.');
-  if (route.role === 'admin' && user.role !== 'admin') throw new HttpError(403, 'Only the Super Admin can do this.');
+  if (user && !allowed(user, route.role)) throw new HttpError(403, route.role === 'admin' ? 'Only the Super Admin can do this.' : 'Your login can’t do this. Ask the Super Admin to switch it on.');
   const write = request.method !== 'GET';
   // Browsers always send Origin on cross-site writes, so this blocks other sites from acting for a signed-in admin.
   const origin = request.headers.get('origin');
