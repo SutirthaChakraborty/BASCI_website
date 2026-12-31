@@ -18,6 +18,8 @@ const CHECK = {
   home_intro: (v) => text(v, 'The words', 220),
   show_members: (v) => (v === true || v === '1' ? '1' : '0'),
   show_penalty: (v) => (v === true || v === '1' ? '1' : '0'),
+  // Match day extras: line-ups as soon as the pitch is confirmed, football headlines, the weather, the pop-up on the home page, sounds.
+  ...Object.fromEntries(['teams_on_confirm', 'show_news', 'show_weather', 'show_popup', 'sounds', 'auto_report'].map((k) => [k, (v) => (v === true || v === '1' ? '1' : '0')])),
 };
 export const isSiteSetting = (k) => k in CHECK;
 export const checkSiteSetting = (k, v) => CHECK[k](v);
@@ -30,6 +32,7 @@ export async function site({ env }) {
     notice: on ? { text: s.notice_text, link: s.notice_link || null } : null,
     email: s.email, phone: s.phone || null, whatsapp: s.whatsapp || null, facebook: s.facebook || null, instagram: s.instagram || null, youtube: s.youtube || null,
     intro: s.home_intro, members: s.show_members !== '0', penalty: s.show_penalty !== '0',
+    news: s.show_news !== '0', weather: s.show_weather !== '0', popup: s.show_popup !== '0', sounds: s.sounds !== '0',
   }, 200, { 'cache-control': 'public, max-age=30' });
 }
 

@@ -4,6 +4,9 @@ import { playerToken, readPlayer } from './auth.js';
 import { teamsFor } from './teams.js';
 import { whereIs } from './places.js';
 import { AVATAR, profileOf, profileWork, readProfile } from './profile.js';
+import { clubCard, lineupReady } from './matchday.js';
+import { resolvePlan } from './drills.js';
+import { weatherFor } from './extras.js';
 
 export const POSITIONS = ['GK', 'DEF', 'MID', 'FWD', 'ANY'];
 const MIN_CARD = 100; // smallest card payment, in cents
@@ -28,16 +31,19 @@ export async function sessions({ env }) {
     env.DB.prepare(`SELECT b.id, b.session_id, b.name, b.hide_name, pe.position, pe.rating FROM bookings b JOIN sessions s ON s.id = b.session_id JOIN people pe ON pe.id = b.person_id
       WHERE b.status = 'confirmed' AND s.status != 'cancelled' AND s.ends_at > ? ORDER BY b.created_at`).bind(irishNow()),
   ]);
-  const { teams_hours: hours } = await settings(env.DB);
+  const c = await settings(env.DB);
+  const weather = c.show_weather === '0' ? new Map() : await weatherFor(env.DB, list.results);
   // Only first names and positions ever leave the server here: no full names, contacts, balances or ratings.
   return json(list.results.map((s) => {
     const mine = players.results.filter((p) => p.session_id === s.id);
     const shown = (p) => ({ name: p.hide_name ? null : first(p.name), position: p.position });
-    const ready = s.sport === 'football' && s.confirmed_at && mine.length >= 4 && (s.teams_published || (hours && s.starts_at <= irishIn(hours)));
+    const ready = lineupReady(s, mine.length, c);
+    const plan = s.training ? resolvePlan(s) : null;
     return {
       id: s.id, sport: s.sport, event: s.event, event_label: s.event_label, about: s.about, title: s.title, starts_at: s.starts_at, ends_at: s.ends_at, venue: s.venue, where: whereIs(s), price_cents: s.price_cents, pricing: s.pricing,
       capacity: s.capacity, taken: s.taken, open: s.status === 'open' && s.starts_at > irishNow(), confirmed: Boolean(s.confirmed_at), needed: s.min_players, moved_from: s.moved_from, players: mine.map(shown),
       teams: ready ? teamsFor(s, mine).teams.map((t) => ({ name: t.name, players: t.players.map(shown) })) : null,
+      training: Boolean(s.training), plan: plan ? { minutes: plan.minutes, parts: plan.parts.map(({ id: _id, ...d }) => d) } : null, weather: weather.get(s.id) || null,
     };
   }));
 }
@@ -76,6 +82,7 @@ export async function me({ request, env }) {
     ...profileOf({ ...p, avatar: (await db.prepare('SELECT id FROM avatars WHERE person_id = ?').bind(p.id).first())?.id }),
     ...bal, can_owe_cents: p.is_new ? 0 : c.owe_limit_cents, games, ledger, called_off: calledOff, answers: Object.fromEntries(answers.map((a) => [a.date_id, a.answer])),
     bookings: bookings.map((b) => ({ ...b, can_cancel: b.status === 'pending' || Boolean(b.moved_from) || b.starts_at > irishIn(c.cancel_hours) })),
+    card: await clubCard(db, p, c),
   });
 }
 export async function updateMe({ request, env, data }) {

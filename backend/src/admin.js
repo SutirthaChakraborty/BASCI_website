@@ -8,6 +8,7 @@ import { autoTeams, teamNames, teamsFor } from './teams.js';
 import { POSITIONS } from './public.js';
 import { placeFields, whereIs } from './places.js';
 import { exportGames, historyOf } from './records.js';
+import { lineupReady } from './matchday.js';
 
 export const MANUAL = ['cash', 'bank', 'link', 'wix'];
 const METHODS = ['sumup', 'demo', 'sheet', ...MANUAL];
@@ -82,7 +83,9 @@ export async function getSession(ctx) {
   if (!has(ctx, 'players')) for (const r of roster) delete r.phone;
   // What was spent on this game. A Captain/Coach sees what they can add to: the list, not the club's other money.
   const costs = await all(db.prepare('SELECT id, spent_on, category, description, amount_cents, paid_by, paid_to, to_pay, note, added_by FROM expenses WHERE session_id = ? ORDER BY spent_on, created_at').bind(s.id));
-  return json({ ...forUser(ctx, s), roster, costs, teams: t.teams, teams_auto: t.auto });
+  const c = await settings(db);
+  // Whether the website shows the teams right now, and whether that is because every confirmed game shows them.
+  return json({ ...forUser(ctx, s), roster, costs, teams: t.teams, teams_auto: t.auto, teams_shown: lineupReady(s, roster.filter((r) => r.status === 'confirmed').length, c), teams_always: c.teams_on_confirm !== '0' });
 }
 
 export async function updateSession(ctx) {
@@ -319,7 +322,7 @@ export const findPerson = async (db, personId) => {
 };
 const PLAYED = `FROM bookings b JOIN sessions s ON s.id = b.session_id WHERE b.person_id = pe.id AND b.status = 'confirmed' AND s.status != 'cancelled' AND substr(s.starts_at,1,10) <= ?1 AND COALESCE(b.attended, 1) = 1`;
 // People who started a sign-up on the website but never paid or played are left out.
-const PEOPLE_SQL = `SELECT pe.id, trim(pe.name) name, pe.email, pe.phone, pe.position, pe.position_chosen, pe.rating, pe.member_flag, pe.is_new, pe.archived, pe.birth_day, pe.birth_month, pe.birth_year, pe.gender, pe.size, pe.interests, pe.show_on_site, ${AVATAR('pe.id')}, m.plan_id, m.starts_on, m.ends_on,
+const PEOPLE_SQL = `SELECT pe.id, trim(pe.name) name, pe.email, pe.phone, pe.position, pe.position_chosen, pe.rating, pe.coach_note, pe.member_flag, pe.is_new, pe.archived, pe.birth_day, pe.birth_month, pe.birth_year, pe.gender, pe.size, pe.interests, pe.show_on_site, ${AVATAR('pe.id')}, m.plan_id, m.starts_on, m.ends_on,
   ${IS_MEMBER('pe', '?1')} member, ${BALANCE('pe.id')} balance, ${RESERVED('pe.id')} reserved, (SELECT COUNT(*) ${PLAYED}) games, (SELECT MAX(substr(s.starts_at,1,10)) ${PLAYED}) last_played,
   (SELECT COALESCE(SUM(amount_cents - refunded_cents), 0) FROM payments p WHERE p.person_id = pe.id AND p.paid_on IS NOT NULL) spent_cents
   FROM people pe LEFT JOIN memberships m ON m.id = (SELECT id FROM memberships x WHERE x.person_id = pe.id AND x.status = 'active' ORDER BY (x.starts_on <= ?1 AND x.ends_on >= ?1) DESC, x.ends_on DESC LIMIT 1)
@@ -329,7 +332,7 @@ const PEOPLE_SQL = `SELECT pe.id, trim(pe.name) name, pe.email, pe.phone, pe.pos
 export async function listPeople(ctx) {
   let rows = await all(ctx.env.DB.prepare(PEOPLE_SQL).bind(today()));
   // Without Players: just enough to pick someone for a game. Without Money: nothing about what anyone paid or owes.
-  if (!has(ctx, 'players')) rows = rows.filter((p) => !p.archived).map(({ id: pid, name, position, position_chosen, rating, games, last_played, is_new, balance, reserved, member }) => ({ id: pid, name, position, position_chosen, rating, games, last_played, is_new, ...(has(ctx, 'money') ? { balance, reserved, member } : {}) }));
+  if (!has(ctx, 'players')) rows = rows.filter((p) => !p.archived).map(({ id: pid, name, position, position_chosen, rating, coach_note, games, last_played, is_new, balance, reserved, member }) => ({ id: pid, name, position, position_chosen, rating, coach_note, games, last_played, is_new, ...(has(ctx, 'money') ? { balance, reserved, member } : {}) }));
   else if (!has(ctx, 'money')) for (const p of rows) for (const k of MONEY_KEYS) delete p[k];
   return json({ today: today(), rows });
 }
@@ -361,6 +364,7 @@ export async function updatePerson(ctx) {
   let set = {}, avatar;
   if ('position' in data) set.position = oneOf(data.position, POSITIONS, 'Position');
   if ('rating' in data) set.rating = int(data.rating, 'Rating', 1, 5);
+  if ('coach_note' in data) set.coach_note = optional(data.coach_note, 'The note', 400);
   // The member discount changes what people pay, so it goes with Money. Anything a login may not change is left as it was.
   if ('member_flag' in data && has(ctx, 'money')) { if (typeof data.member_flag !== 'boolean') throw bad('That change is not valid.'); set.member_flag = Number(data.member_flag); }
   if (has(ctx, 'players')) {

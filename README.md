@@ -21,6 +21,15 @@ Movement shared by every page:
 - `js/motion.js` has the ball in the header and the pitch-side boards, whose Pause button stops everything that moves by itself.
 - Visitors who ask their device for less movement get none of it.
 
+Match day (everything here comes from Club Admin and is drawn by `js/matchday.js`, styles in `css/matchday.css`):
+
+- **Line-ups on a pitch.** Once a football game is confirmed its teams are drawn in formation on the homepage and on the booking page. Captain/Coach can shuffle, move players and save; the website follows within a minute. The Website screen has a switch to keep teams back until "Show on website" is pressed.
+- **Match report.** After a game Captain/Coach enters the score, Player of the match, stars (1 to 5) and a remark for each player. Stars and remarks start as suggestions and go public only on Publish. The optional switch "Stars by themselves" publishes the suggestions the morning after a game nobody reported on.
+- **Player of the month.** Worked out from published reports, or chosen by hand in Club Admin.
+- **Training plans.** A practice session gets a timed plan from the drill library in `backend/src/drills.js`. Captain/Coach can reorder, swap, edit, add their own drill or video. The YouTube links were checked on 31 December 2026: check them again now and then, a video can be taken down.
+- **A player's own card** on the booking page: next game and team, last stars and remark, the coach's note, badges. Skill ratings stay inside Club Admin. Players who hid their name stay hidden everywhere.
+- **Pop-up, weather, headlines, sounds.** The homepage pop-up shows the next game and next event once a day. Weather is from Open-Meteo (free, no key; only the place and date are sent). Headlines link to BBC Sport's football feed. Sounds are made in the browser by `js/sfx.js` (no audio files) and have a mute button. Each has a switch on the Website screen.
+
 Where things are kept:
 
 - **Games to book** come from Club Admin.

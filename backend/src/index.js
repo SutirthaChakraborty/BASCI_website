@@ -12,6 +12,8 @@ import * as polls from './polls.js';
 import * as records from './records.js';
 import { avatarImage } from './profile.js';
 import { sharePage } from './share.js';
+import * as matchday from './matchday.js';
+import { news, refreshExtras } from './extras.js';
 
 async function login({ request, env, url, data }) {
   await rateLimit(env.DB, `login:${clientIp(request)}`, 8, 15);
@@ -32,6 +34,8 @@ const routes = [
   ['GET', '/api/members', open.members, 'anyone'],
   ['GET', '/api/site', website.site, 'anyone'],
   ['GET', '/api/team', website.team, 'anyone'],
+  ['GET', '/api/matchday', matchday.matchday, 'anyone'],
+  ['GET', '/api/news', news, 'anyone'],
   ['GET', '/api/team-photo/:id', website.teamPhoto, 'anyone'],
   ['GET', '/api/avatar/:id', avatarImage, 'anyone'],
   ['POST', '/api/book', open.book, 'anyone'],
@@ -54,6 +58,13 @@ const routes = [
   ['GET', '/api/admin/sessions/:id', admin.getSession, 'captain'],
   ['POST', '/api/admin/sessions/:id/players', admin.addPlayers, 'captain'],
   ['PUT', '/api/admin/sessions/:id/teams', admin.saveTeams, 'captain'],
+  ['GET', '/api/admin/sessions/:id/report', matchday.getReport, 'captain'],
+  ['PUT', '/api/admin/sessions/:id/report', matchday.saveReport, 'captain'],
+  ['GET', '/api/admin/sessions/:id/plan', matchday.getPlan, 'captain'],
+  ['PUT', '/api/admin/sessions/:id/plan', matchday.savePlan, 'captain'],
+  ['GET', '/api/admin/drills', matchday.drills, 'captain'],
+  ['GET', '/api/admin/awards', matchday.listAwards, 'captain'],
+  ['PUT', '/api/admin/awards/:id', matchday.saveAward, 'captain'],
   ['PATCH', '/api/admin/bookings/:id', admin.updateBooking, 'captain'],
   ['GET', '/api/admin/people', admin.listPeople, 'captain'],
   ['PATCH', '/api/admin/people/:id', admin.updatePerson, 'captain'],
@@ -160,5 +171,7 @@ export default {
     await dropUnconfirmed(env);
     await chargeFinished(env);
     await addWeekly(env);
+    await refreshExtras(env);
+    try { await matchday.autoReports(env); } catch (e) { console.error('auto reports', e); }
   },
 };

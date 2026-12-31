@@ -6,6 +6,10 @@
     // What is written in the pages. Links that match are swapped for what Club Admin says.
     const WRITTEN = { email: 'bengalsportsireland@gmail.com', phone: '+353879912745', whatsapp: 'https://chat.whatsapp.com/BxOEwjvvwfD2DPd3N13Vkd', facebook: 'https://www.facebook.com/profile.php?id=61572975043620', instagram: 'https://www.instagram.com/basci012025/', youtube: 'https://www.youtube.com/@bengalsportsireland' };
     const root = document.documentElement;
+    const club = window.BASCI || (window.BASCI = {});
+    // The sounds come with this file, so every page has them without a line of its own.
+    const here = document.currentScript?.src;
+    if (here) document.head.append(Object.assign(document.createElement('script'), { src: here.replace(/site\.js(\?.*)?$/, 'sfx.js'), defer: true }));
     const kindOf = (a) => {
         const href = a.getAttribute('href');
         if (href.startsWith(`mailto:${WRITTEN.email}`)) return 'email';
@@ -59,6 +63,7 @@
     }
     function apply(s) {
         if (!s || typeof s !== 'object') return;
+        club.site = s;
         links(s);
         notice(s.notice);
         const lead = document.querySelector('.hero__lead');
@@ -74,6 +79,7 @@
             if (!r.ok) return;
             const s = await r.json();
             apply(s);
+            document.dispatchEvent(new CustomEvent('basci:site', { detail: s })); // fresh from Club Admin
             try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* fine */ }
         } catch { /* no booking service here: the page stays as written */ }
     }

@@ -15,8 +15,8 @@ export async function addWeekly(env) {
   const db = env.DB, work = [];
   for (const w of await list(db)) {
     if (!w.active || !w.starts || !w.ends) continue;
-    for (const d of dates(w)) work.push(db.prepare(`INSERT INTO sessions (id, slot, sport, title, starts_at, ends_at, venue, eircode, lat, lng, map_url, pricing, price_cents, pitch_cost_cents, capacity, min_players, created_at)
-      SELECT ?1, ?2, 'football', title, ?2 || 'T' || starts, ?2 || 'T' || ends, venue, eircode, lat, lng, map_url, 'split', price_cents, pitch_cost_cents, capacity, min_players, ?3 FROM weekly
+    for (const d of dates(w)) work.push(db.prepare(`INSERT INTO sessions (id, slot, sport, title, starts_at, ends_at, venue, eircode, lat, lng, map_url, pricing, price_cents, pitch_cost_cents, capacity, min_players, created_at, training)
+      SELECT ?1, ?2, 'football', title, ?2 || 'T' || starts, ?2 || 'T' || ends, venue, eircode, lat, lng, map_url, 'split', price_cents, pitch_cost_cents, capacity, min_players, ?3, training FROM weekly
       WHERE weekday = ?4 AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.slot = ?2 OR (s.sport = 'football' AND s.event IS NULL AND substr(COALESCE(s.moved_from, s.starts_at), 1, 10) = ?2))
       ON CONFLICT DO NOTHING`).bind(id(), d, now(), w.weekday));
   }
@@ -41,6 +41,8 @@ export async function saveWeekly(ctx) {
     active: data.active === false ? 0 : 1, title: text(data.title, 'Name', 80), starts: clock(data.starts, 'The start'), ends: clock(data.ends, 'The end'), venue: text(data.venue, 'Place', 160), ...placeFields(data),
     price_cents: price(data.price_cents), pitch_cost_cents: int(data.pitch_cost_cents, 'Pitch cost in cents', 0, 1000000), capacity: int(data.capacity, 'Maximum players', 1, 200), min_players: int(data.min_players, 'Players needed', 1, 200), weeks: int(data.weeks, 'Weeks ahead', 1, 8),
   };
+  // A coached practice gets a plan of drills. Left out, it stays as it was.
+  if ('training' in data) f.training = Number(Boolean(data.training));
   if (f.ends <= f.starts) throw bad('The end must be after the start.');
   if (f.min_players > f.capacity) throw bad('Players needed can\'t be more than the maximum players.');
   const today = irishNow().slice(0, 10), keys = Object.keys(f);
@@ -51,6 +53,7 @@ export async function saveWeekly(ctx) {
       .bind(f.title, `${s.slot}T${f.starts}`, `${s.slot}T${f.ends}`, f.venue, f.eircode, f.lat, f.lng, f.map_url, f.price_cents, f.pitch_cost_cents, f.capacity, f.min_players, s.id)
       : db.prepare(`DELETE FROM sessions WHERE id = ? AND ${EMPTY}`).bind(s.id))),
     db.prepare(`INSERT INTO weekly (weekday, ${keys.join(', ')}) VALUES (?, ${keys.map(() => '?').join(', ')}) ON CONFLICT (weekday) DO UPDATE SET ${keys.map((k) => `${k} = excluded.${k}`).join(', ')}`).bind(day, ...Object.values(f)),
+    ...('training' in f ? [db.prepare(`UPDATE sessions SET training = ?1 WHERE slot >= ?2 AND CAST(strftime('%w', slot) AS INTEGER) = ?3 AND source = 'web' AND event IS NULL`).bind(f.training, today, day)] : []),
     audit(ctx, 'Weekly game changed', `${DAYS[day]}: ${f.active ? `${f.title}, ${f.starts} to ${f.ends}, ${f.venue}, ${euro(f.price_cents)}` : 'switched off'}`),
   ]);
   const added = await addWeekly(ctx.env);

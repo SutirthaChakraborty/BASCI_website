@@ -29,7 +29,7 @@
         // Asked once, the first time an existing player opens their private link.
         const ask = p.ask_position ? el('div', { cls: 'my-card__ask', role: 'group', 'aria-labelledby': 'askPosition' }, el('h3', { id: 'askPosition' }, 'Where do you play?'), el('p', {}, 'We use this to make fair teams. You can change it any time.'),
             el('div', { cls: 'my-card__pay' }, Object.entries(POSITIONS).map(([v, l]) => el('button', { type: 'button', cls: 'btn btn--sm btn--outline', onclick: act(async () => { await api('PUT', '/me', { position: v, phone: p.phone }); await load(); say('Position saved.'); }) }, l)))) : null;
-        return el('section', { cls: 'my-card', 'aria-label': 'Your account' }, ask,
+        return el('section', { cls: 'my-card', 'aria-label': 'Your account' }, ask, window.Matchday?.clubCard(p),
             p.called_off.map((g) => el('p', { cls: 'my-card__off' }, `${g.title} on ${day(g.starts_at)} isn’t going ahead. Anything you paid is on your balance. If you’d like it back instead, ask the club.`)),
             el('div', { cls: 'my-card__top' },
                 el('div', { cls: 'my-card__me' }, p.avatar ? face(p) : null, el('div', {}, el('h2', {}, 'Your account'), el('p', {}, `${p.name} · ${p.games} ${p.games === 1 ? 'game' : 'games'} played`, p.member ? ' · Club member' : ''))),
@@ -103,18 +103,20 @@
         return el('div', { cls: 'stage' }, el('p', {}, el('strong', {}, enough ? (s.event ? 'Enough people.' : 'Enough players.') : `${missing(s)}.`), enough ? ` The club is booking ${s.event ? 'it' : 'the pitch'} now.` : ` ${n ? `${n} of ${s.needed} signed up so far.` : 'Be the first to sign up.'} The club books ${s.event ? 'it' : 'the pitch'} once ${s.needed === 1 ? 'one has' : `all ${s.needed} have`} signed up.`),
             el('div', { cls: 'stage__bar', 'aria-hidden': 'true' }, el('i', { style: `width: ${Math.min(100, Math.round(n / s.needed * 100))}%` })));
     }
+    const MD = window.Matchday;
     const EVENTS = { tournament: 'Tournament', women: 'Women’s event', social: 'Meet and greet', badminton: 'Badminton', cricket: 'Cricket', hike: 'Hike', other: 'Event' };
     function card(s) {
         const left = Math.max(0, s.capacity - s.taken);
         const waiting = s.taken - s.players.length;
         return el('article', { cls: 'ticket', id: `game-${s.id}` },
             el('div', { cls: 'ticket__date' }, el('span', {}, day(s.starts_at, { weekday: 'short' })), el('strong', {}, day(s.starts_at, { day: 'numeric' })), el('span', {}, day(s.starts_at, { month: 'short' }))),
-            el('div', { cls: 'ticket__body' }, s.event ? el('p', { cls: 'ticket__kind' }, s.event_label || EVENTS[s.event]) : null, el('h3', {}, s.title), el('p', {}, `${time(s.starts_at)}–${time(s.ends_at)}, ${s.venue}`), s.moved_from ? el('p', { cls: 'ticket__moved' }, `New time. It was ${day(s.moved_from)}, ${time(s.moved_from)}.`) : null, s.about ? el('p', { cls: 'ticket__about' }, s.about) : null, place(s), stage(s),
+            el('div', { cls: 'ticket__body' }, s.event ? el('p', { cls: 'ticket__kind' }, s.event_label || EVENTS[s.event]) : null, el('h3', {}, s.title), el('p', {}, `${time(s.starts_at)}–${time(s.ends_at)}, ${s.venue}`), MD?.weather(s.weather, s.starts_at), s.moved_from ? el('p', { cls: 'ticket__moved' }, `New time. It was ${day(s.moved_from)}, ${time(s.moved_from)}.`) : null, s.about ? el('p', { cls: 'ticket__about' }, s.about) : null, place(s), stage(s),
                 s.capacity <= 30 ? el('div', { cls: 'spots', role: 'img', 'aria-label': `${s.taken} of ${s.capacity} places taken` }, Array.from({ length: s.capacity }, (_, i) => el('i', { cls: i < s.players.length ? 'is-in' : i < s.taken ? 'is-paying' : '' }))) : null,
                 el('p', { cls: 'ticket__count' }, left ? `${left} of ${s.capacity} places left` : 'Full', waiting > 0 ? `, ${waiting} paying now` : ''),
                 s.players.length && !s.teams ? el('details', {}, el('summary', {}, `${s.confirmed && !s.event ? 'Who’s playing' : 'Who’s signed up'} (${s.players.length})`), el('ul', { cls: 'club-players' }, s.players.map((p) => el('li', {}, p.name || 'Player')))) : null),
             el('div', { cls: 'ticket__buy' }, el('strong', {}, s.price_cents ? `${s.pricing === 'split' ? 'About ' : ''}${euro(s.price_cents)}` : 'Free'), buttons(s), s.open ? whatsapp(inviteText(s)) : null),
-            s.teams ? el('div', { cls: 'ticket__teams' }, el('h4', {}, 'The teams'), pitch(s.teams)) : null);
+            s.teams ? el('div', { cls: 'ticket__teams' }, el('h4', {}, 'The teams'), pitch(s.teams)) : null,
+            s.plan && MD ? el('div', { cls: 'ticket__plan' }, el('details', {}, el('summary', {}, `The training plan (${s.plan.parts.length} parts, ${s.plan.minutes} minutes)`), MD.plan(s.plan, s.starts_at))) : null);
     }
 
     /* ---------- Who's free? Dates the club is thinking about ---------- */

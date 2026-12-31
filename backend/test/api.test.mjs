@@ -14,7 +14,7 @@ const state = mkdtempSync(join(tmpdir(), 'basci-test-'));
 let worker, sumup, cookie, ip = 1, refunds = [], mode = 'ok';
 const checkouts = new Map(); // id -> SumUp checkout
 let lastId;
-const placeCalls = [];
+const placeCalls = [], weatherCalls = [];
 
 const api = async (method, path, data, headers = {}) => {
   const res = await fetch(BASE + path, { method, redirect: 'manual', headers: { ...(data ? { 'content-type': 'application/json' } : {}), ...headers }, body: data ? JSON.stringify(data) : undefined });
@@ -37,6 +37,8 @@ const newSession = async (o = {}) => {
   return (await admin('GET', '/sessions')).data.filter((s) => s.title === title);
 };
 const one = async (o) => (await newSession(o))[0];
+/** Out of the way of later tests: the website lists only the next 24 games. */
+const over = (s) => admin('PUT', '/sessions/' + s.id, { ...s, starts_at: day(-2) + 'T15:00', ends_at: day(-2) + 'T17:00', status: 'open' });
 const past = (o) => one({ starts_at: day(-3) + 'T15:00', ends_at: day(-3) + 'T17:00', capacity: 30, ...o });
 const book = (s, name, extra = {}, token) => visitor('/api/book', { session_id: s.id, ...(token ? {} : { name, email: `${name.toLowerCase().replace(/\W/g, '')}@example.com` }), ...extra }, token);
 const live = async (s) => (await api('GET', '/api/sessions')).data.find((x) => x.id === s.id);
@@ -59,6 +61,17 @@ before(async () => {
         const f = (name, osm_value, lat, o = {}) => ({ properties: { name, osm_value, county: 'Dublin', ...o }, geometry: { coordinates: [-6.2, lat] } });
         return send(200, { features: [f('D02 AF39', 'postcode', 53.9), f('D02 AF30', 'postcode', 53.34), f('Test Park', 'park', 53.35, { street: 'Main Street' }), f('Test Stop', 'bus_stop', 53.36)] });
       }
+      if (at.pathname === '/weather/v1/forecast') { // stand-in for the forecast
+        weatherCalls.push(at.search);
+        if (mode === 'down') return send(500, {});
+        const day24 = (v) => Array.from({ length: 24 }, () => v);
+        return send(200, { hourly: { temperature_2m: day24(9.4), precipitation_probability: day24(40), weather_code: day24(61), wind_speed_10m: day24(17.6) } });
+      }
+      if (at.pathname === '/news.xml') { // stand-in for the headlines
+        res.writeHead(200, { 'content-type': 'application/rss+xml' });
+        return res.end(`<rss><channel><title>Feed</title><item><title><![CDATA[Big match &amp; late drama]]></title><link>https://www.bbc.com/sport/football/articles/one</link><pubDate>Mon, 28 Dec 2026 10:00:00 GMT</pubDate></item>
+          <item><title>Not from the source</title><link>https://evil.example/x</link></item><item><title>Second &lt;b&gt;story&lt;/b&gt;</title><link>https://www.bbc.co.uk/sport/football/two</link></item></channel></rss>`);
+      }
       if (at.pathname === '/short/abc') { res.writeHead(302, { location: 'https://www.google.com/maps/place/Astro+Pitch/@53.1,-6.1,17z/data=!3m1!4b1!4m6!3d53.41!4d-6.21' }); return res.end(); }
       if (at.pathname === '/short/evil') { res.writeHead(302, { location: 'https://evil.example/maps/place/X/!3d1.5!4d1.5' }); return res.end(); }
       if (req.headers.authorization !== 'Bearer sup_sk_test') return send(401, {});
@@ -74,7 +87,7 @@ before(async () => {
   }).listen(SUMUP_PORT);
   const env = { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' };
   execFileSync('npx', ['wrangler', 'd1', 'migrations', 'apply', 'DB', '--local', '--persist-to', state], { env, stdio: 'pipe' });
-  const v = { ADMIN_PASSWORD: PASSWORD, SESSION_SECRET: 'x'.repeat(40), SUMUP_API_KEY: 'sup_sk_test', SUMUP_MERCHANT_CODE: 'MTEST', SUMUP_API_BASE: `http://127.0.0.1:${SUMUP_PORT}`, DEMO_PAYMENTS: '1', PLACES_API_BASE: `http://127.0.0.1:${SUMUP_PORT}/photon`, SHORT_LINK_BASE: `http://127.0.0.1:${SUMUP_PORT}/short` };
+  const v = { ADMIN_PASSWORD: PASSWORD, SESSION_SECRET: 'x'.repeat(40), SUMUP_API_KEY: 'sup_sk_test', SUMUP_MERCHANT_CODE: 'MTEST', SUMUP_API_BASE: `http://127.0.0.1:${SUMUP_PORT}`, DEMO_PAYMENTS: '1', PLACES_API_BASE: `http://127.0.0.1:${SUMUP_PORT}/photon`, SHORT_LINK_BASE: `http://127.0.0.1:${SUMUP_PORT}/short`, WEATHER_API_BASE: `http://127.0.0.1:${SUMUP_PORT}/weather`, NEWS_FEED_URL: `http://127.0.0.1:${SUMUP_PORT}/news.xml` };
   worker = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--inspector-port', '0', '--persist-to', state, '--show-interactive-dev-session=false', ...Object.entries(v).flatMap(([k, x]) => ['--var', `${k}:${x}`])], { env, stdio: 'pipe', detached: true });
   const log = (d) => { if (process.env.LOG) process.stderr.write(d); };
   worker.stdout.on('data', log); worker.stderr.on('data', log);
@@ -348,13 +361,113 @@ test('teams: automatic, saved by hand, late joiners placed, published without pr
   await admin('POST', `/sessions/${s.id}/players`, { person_ids: ids });
   let d = (await admin('GET', '/sessions/' + s.id)).data; assert.equal(d.teams_auto, true);
   for (const t of d.teams) assert.deepEqual(t.players.map((p) => p.position), ['GK', 'DEF']);
-  assert.equal((await live(s)).teams, null, 'not shown before they are published');
+  assert.equal((await live(s)).teams.length, 2, 'on the website as soon as the pitch is confirmed');
+  assert.equal((await admin('PUT', '/settings', { teams_on_confirm: false })).status, 200); assert.equal((await live(s)).teams, null, 'or only once staff show them, if the club prefers that');
   const [a, b, c, e] = d.roster.map((r) => r.id);
   assert.equal((await admin('PUT', `/sessions/${s.id}/teams`, { published: true, teams: [{ name: 'Reds', ids: [a, b, c, a] }, { name: 'Blues', ids: [e, 'nope', b] }] })).status, 200);
   await admin('POST', `/sessions/${s.id}/players`, { name: 'Tm Late' });
   d = (await admin('GET', '/sessions/' + s.id)).data; assert.deepEqual(d.teams.map((t) => t.players.length), [3, 2]);
   const l = await live(s); assert.equal(l.teams[1].players.at(-1).name, 'Tm'); assert.ok(!/rating|"id":"[^"]+","name":"Tm/.test(JSON.stringify(l.teams)));
   assert.equal((await admin('PUT', `/sessions/${s.id}/teams`, { suggest: true, count: 3 })).data.teams.length, 3);
+  await admin('PUT', '/settings', { teams_on_confirm: true });
+});
+test('match report: suggested stars and remarks, saved, published, shown without private details', async () => {
+  const s = await one({ capacity: 10 }); const ids = [];
+  for (const [n, position] of [['Rep Anna', 'GK'], ['Rep Ben', 'DEF'], ['Rep Cara', 'MID']]) ids.push(await addKnown(`${n} Surname`, { position }));
+  await admin('POST', `/sessions/${s.id}/players`, { person_ids: ids });
+  const { data: { token } } = await book(s, 'Rep Dee Private', { hide_name: true }); await pay();
+  const open = await book(s, 'Rep Eve Open'); await pay();
+  const report = async (c = cookie) => (await admin('GET', `/sessions/${s.id}/report`, null, c)).data;
+  const save = (d, c = cookie) => admin('PUT', `/sessions/${s.id}/report`, d, c);
+  let r = await report(); assert.equal(r.started, false); assert.equal((await save({ rows: [] })).status, 400, 'no report before the game');
+  assert.equal((await me(token)).card.next.team !== undefined, true); assert.equal((await me(token)).card.last, null);
+  assert.equal((await admin('PUT', '/sessions/' + s.id, { ...s, starts_at: day(-1) + 'T15:00', ends_at: day(-1) + 'T17:00', status: 'open' })).status, 200);
+  r = await report(); assert.equal(r.started, true); assert.equal(r.rows.length, 5); assert.equal(r.teams.length, 2);
+  for (const x of r.rows) { assert.ok(x.stars >= 4 && x.stars <= 5, 'everyone starts with good stars'); assert.ok(x.remark.length > 10); assert.equal(x.suggested, true); }
+  assert.deepEqual((await report()).rows, r.rows, 'the same suggestions every time, until someone changes them');
+  await admin('POST', '/staff', { name: 'Report Coach', password: 'Writes-The-Report' });
+  const coach = (await api('POST', '/api/admin/login', { password: 'Writes-The-Report', role: 'captain' }, { 'cf-connecting-ip': '10.8.1.1' })).headers.get('set-cookie').split(';')[0];
+  const [a, b, c, d, e] = ['Anna', 'Ben', 'Cara', 'Dee', 'Eve'].map((n) => r.rows.find((x) => x.name.includes(n)).id);
+  const rows = [{ id: a, stars: 5, remark: 'Kept us in it.' }, { id: b, stars: 3, remark: '' }, { id: c, stars: 5, remark: 'Ran the middle.' }, { id: d, stars: 5, remark: 'Secret star.' }, { id: 'nope', stars: 5 }];
+  for (const wrong of [{ score: 'three-two', rows }, { potm: 'nope', rows }, { rows: [{ id: a, stars: 6 }] }, { rows: 'x' }]) assert.equal((await save(wrong, coach)).status, 400, JSON.stringify(wrong).slice(0, 40));
+  assert.equal((await api('PUT', `/api/admin/sessions/${s.id}/report`, { rows })).status, 401);
+  assert.equal((await save({ score: '3 – 2', potm: a, note: 'A cracker.', rows }, coach)).status, 200);
+  const board = async () => (await api('GET', '/api/matchday')).data;
+  assert.equal((await board()).results.find((x) => x.id === s.id), undefined, 'a saved report is not on the website');
+  assert.equal((await me(token)).card.last, null, 'nor in the player’s own area');
+  assert.equal((await save({ score: '3-2', potm: a, note: 'A cracker.', rows, publish: true }, coach)).data.published, true);
+  const m = await board(), g = m.results.find((x) => x.id === s.id);
+  assert.deepEqual(g.score.map((x) => x.goals), [3, 2]); assert.ok(g.score[0].team); assert.deepEqual(g.potm, { name: 'Rep', position: 'GK' }); assert.equal(g.note, 'A cracker.');
+  const five = g.stars.map((x) => x.name); assert.ok(five.includes('Rep') && five.includes(null) && five.length <= 3, 'five stars, by first name, hidden names stay hidden, and not the player of the match twice');
+  assert.ok(!/rating|remark|Surname|Private|Secret|Kept us|person_id/.test(JSON.stringify(m)), 'no surnames, remarks or ratings');
+  let mine = (await me(token)).card; assert.deepEqual([mine.last.stars, mine.last.remark, mine.last.potm], [5, 'Secret star.', false]); assert.equal(mine.average, 5); assert.equal(mine.streak, 1);
+  assert.equal((await me(open.data.token)).card.last.stars >= 4, true, 'a player left out of the form still gets the suggested stars when it is published');
+  r = await report(coach); assert.equal(r.rows.find((x) => x.id === b).stars, 3); assert.equal(r.rows.find((x) => x.id === b).remark, '', 'a remark that was emptied stays empty'); assert.ok(r.published_at);
+  // Player of the month: the reports decide, unless staff choose.
+  assert.equal(m.month.name, 'Rep'); assert.equal(m.month.awards, 1); assert.match(m.month.why, /player of the match/);
+  const months = (await admin('GET', '/awards', null, coach)).data; const period = day(-1).slice(0, 7), mo = months.find((x) => x.period === period);
+  assert.equal(mo.auto.name, 'Rep Anna Surname'); assert.equal(mo.chosen, null); assert.ok(mo.board.length >= 5);
+  const cara = (await person('Rep Cara Surname')).id;
+  assert.equal((await admin('PUT', '/awards/2027-13', { person_id: cara }, coach)).status, 400); assert.equal((await admin('PUT', '/awards/' + period, { person_id: 'nope' }, coach)).status, 400);
+  assert.equal((await admin('PUT', '/awards/' + period, { person_id: cara, note: 'Never missed a week.' }, coach)).status, 200);
+  if (period === day(0).slice(0, 7)) assert.equal((await board()).month.why, 'Never missed a week.');
+  assert.equal((await admin('GET', '/awards', null, coach)).data.find((x) => x.period === period).chosen.name, 'Rep Cara Surname');
+  assert.equal((await admin('PUT', '/awards/' + period, {}, coach)).status, 200); assert.equal((await admin('GET', '/awards')).data.find((x) => x.period === period).chosen, null);
+  // A standing note from the coach, for that player only.
+  const dee = (await person('Rep Dee Private')).id;
+  assert.equal((await admin('PATCH', '/people/' + dee, { coach_note: 'Your first touch is getting better every week.' }, coach)).status, 200);
+  assert.equal((await me(token)).card.note, 'Your first touch is getting better every week.'); assert.equal((await me(open.data.token)).card.note, null);
+  // Switched on, the suggested stars go out by themselves the morning after a game nobody reported on.
+  const auto = await one({ capacity: 10 }); await admin('POST', `/sessions/${auto.id}/players`, { person_ids: ids }); const late = await book(auto, 'Rep Flo Auto'); await pay();
+  await admin('PUT', '/sessions/' + auto.id, { ...auto, starts_at: day(-2) + 'T15:00', ends_at: day(-2) + 'T17:00', status: 'open' });
+  await cron(); assert.equal((await me(late.data.token)).card.last, null, 'off unless the club switches it on');
+  assert.equal((await admin('PUT', '/settings', { auto_report: true })).status, 200); await cron();
+  mine = (await me(late.data.token)).card.last; assert.ok(mine.stars >= 4); assert.equal(mine.from_coach, false); assert.ok(mine.remark.length > 10);
+  const autoGame = (await board()).results.find((x) => x.id === auto.id); assert.equal(autoGame.potm, null); assert.equal(autoGame.score, null);
+  assert.equal((await admin('GET', `/sessions/${auto.id}/report`)).data.auto, true);
+  assert.equal((await admin('PUT', `/sessions/${auto.id}/report`, { rows: [], publish: true }, coach)).status, 200); assert.equal((await me(late.data.token)).card.last.from_coach, true, 'once a coach has saved it, it is theirs');
+  await admin('PUT', '/settings', { auto_report: false });
+  // Taking the report back off the website.
+  assert.equal((await save({ score: '3-2', potm: a, rows }, coach)).status, 200); assert.equal((await board()).results.find((x) => x.id === s.id), undefined);
+});
+test('training: an automatic plan that fills the session, changed by hand, shown on the website', async () => {
+  const s = await one({ starts_at: day(4) + 'T20:00', ends_at: day(4) + 'T21:00' });
+  assert.equal((await live(s)).training, false); assert.equal((await live(s)).plan, null);
+  await admin('POST', '/staff', { name: 'Drill Coach', password: 'Picks-The-Drills' });
+  const coach = (await api('POST', '/api/admin/login', { password: 'Picks-The-Drills', role: 'captain' }, { 'cf-connecting-ip': '10.8.2.1' })).headers.get('set-cookie').split(';')[0];
+  const put = (d, c = coach) => admin('PUT', `/sessions/${s.id}/plan`, d, c);
+  let r = await put({ training: true }); assert.equal(r.status, 200); assert.equal(r.data.auto, true);
+  const sum = (p) => p.parts.reduce((n, x) => n + x.minutes, 0);
+  assert.equal(sum(r.data), 60, 'the plan fills the hour'); assert.equal(r.data.parts[0].phase, 'warmup'); assert.equal(r.data.parts.at(-1).phase, 'cooldown'); assert.equal(r.data.parts.at(-2).phase, 'game');
+  let l = await live(s); assert.equal(l.training, true); assert.equal(sum(l.plan), 60); for (const x of l.plan.parts) { assert.ok(x.how.length > 20); assert.match(x.search, /^https:\/\/www\.youtube\.com\/results\?search_query=/); }
+  assert.deepEqual((await live(s)).plan, l.plan, 'the same plan every time');
+  const two = await one({ starts_at: day(5) + 'T15:00', ends_at: day(5) + 'T17:00' }); assert.equal(sum((await admin('PUT', `/sessions/${two.id}/plan`, { training: true })).data), 120);
+  const fresh = await put({ suggest: true }); assert.equal(sum(fresh.data), 60); assert.deepEqual((await live(s)).plan, l.plan, 'a suggestion changes nothing until it is saved');
+  for (const wrong of [[], [{ id: 'nope', minutes: 5 }], [{ minutes: 5 }], [{ id: 'rondo-warmup', minutes: 0 }], [{ name: 'Mine', minutes: 5, video: 'https://evil.example/watch?v=abcdefghijk' }]]) assert.equal((await put({ plan: wrong })).status, 400, JSON.stringify(wrong));
+  assert.equal((await api('PUT', `/api/admin/sessions/${s.id}/plan`, { plan: null })).status, 401);
+  r = await put({ plan: [{ id: 'rondo-warmup', minutes: 10, note: 'Two touch.' }, { name: 'Our corner routine', how: 'Near post run.', minutes: 20, video: 'https://youtu.be/dQw4w9WgXcQ?t=3' }] });
+  assert.equal(r.status, 200); assert.equal(r.data.auto, false);
+  l = await live(s); assert.deepEqual(l.plan.parts.map((x) => [x.name, x.minutes, x.from, x.note]), [['Rondo 5 v 2', 10, 0, 'Two touch.'], ['Our corner routine', 20, 10, '']]);
+  assert.equal(l.plan.parts[1].video, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  assert.equal((await put({ plan: null })).data.auto, true); assert.equal((await put({ training: false })).status, 200); assert.equal((await live(s)).plan, null);
+  const lib = (await admin('GET', '/drills', null, coach)).data; assert.ok(lib.drills.length >= 25); assert.ok(lib.drills.every((d) => d.search && d.how && lib.phases[d.phase]));
+  await over(s); await over(two);
+});
+test('weather for the day of each game, and football headlines, both switchable', async () => {
+  const s = await one({ venue: 'Coolmine Sports Centre', starts_at: day(1) + 'T10:00', ends_at: day(1) + 'T11:00' });
+  const before_ = weatherCalls.length;
+  for (let i = 0; i < 12 && !(await live(s)).weather; i++) await cron();
+  assert.deepEqual((await live(s)).weather, { temp: 9, rain: 40, code: 61, wind: 18 }); assert.ok(weatherCalls.length > before_);
+  assert.ok(weatherCalls.every((q) => /latitude=[\d.-]+&longitude=[\d.-]+&hourly=/.test(q) && !/name|email/.test(q)), 'only a place and a date are sent');
+  const n = weatherCalls.length; await cron(); assert.equal(weatherCalls.length - n <= 6, true, 'a few at a time');
+  const site = async () => (await api('GET', '/api/site')).data;
+  assert.equal((await admin('PUT', '/settings', { show_weather: false })).status, 200); assert.equal((await live(s)).weather, null); assert.equal((await site()).weather, false);
+  await admin('PUT', '/settings', { show_weather: true });
+  let news = (await api('GET', '/api/news')).data; assert.equal(news.source, 'BBC Sport');
+  assert.deepEqual(news.items.map((x) => [x.title, x.link]), [['Big match & late drama', 'https://www.bbc.com/sport/football/articles/one'], ['Second story', 'https://www.bbc.co.uk/sport/football/two']], 'only links to the source, and plain words');
+  assert.equal((await admin('PUT', '/settings', { show_news: false })).status, 200); news = (await api('GET', '/api/news')).data; assert.deepEqual(news.items, []); assert.equal((await site()).news, false);
+  await admin('PUT', '/settings', { show_news: true }); assert.deepEqual([(await site()).popup, (await site()).sounds], [true, true]);
+  await over(s);
 });
 test('refunds: partial, too much, double click, refused, unsure', async () => {
   const s = await one({ capacity: 9 }); const go = (c, a) => admin('POST', `/payments/${c.checkout_reference}/refund`, { amount_cents: a });

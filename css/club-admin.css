@@ -139,3 +139,18 @@ a.button.primary { background: var(--green); border-color: var(--green); color: 
 .notice-now { background: #f4f9c9; border-radius: 10px; padding: 12px 14px; font-weight: 600; display: grid; gap: 4px; overflow-wrap: anywhere; }
 .card h3 { margin: 14px 0 6px; }
 td small { display: block; color: var(--ink2); }
+
+/* Match report and training plan */
+.report { display: grid; gap: 14px; }
+.report__row { display: grid; gap: 6px; max-width: 560px; }
+.report__score .score { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.report__score .score input { width: 72px; text-align: center; font-size: 18px; font-weight: 700; }
+.plan { display: grid; gap: 14px; }
+.plan__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.plan__part { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 6px 14px; padding: 12px 14px; border: 1px solid var(--line); border-left: 6px solid var(--green); border-radius: 10px; background: #fbfcfb; }
+.plan__part--warmup { border-left-color: #f2a600; } .plan__part--game { border-left-color: #257de0; } .plan__part--cooldown { border-left-color: #6d4bc3; }
+.plan__time { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 16px; }
+.plan__what { display: grid; gap: 2px; min-width: 0; } .plan__what small { color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; font-size: 12px; }
+.plan__tools { grid-column: 1 / -1; } .plan__tools label { font-size: 14px; } .plan__tools select { max-width: 170px; min-height: 32px; padding: 3px 8px; font-size: 14px; }
+@media (min-width: 900px) { .plan__part { grid-template-columns: 64px minmax(0, 1fr) auto; align-items: start; } .plan__tools { grid-column: auto; justify-content: flex-end; max-width: 430px; } }
+.login form > a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; }
