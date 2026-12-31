@@ -1,29 +1,26 @@
 // The club's own address, and the addresses of the old Wix site, so links in search results, posts and bookmarks still open the right page.
 export const HOME = 'www.bascisports.com';
 const MOVED = [
-  [/^\/team-3\/?$/, '/pages/team'],
-  [/^\/(pricing-plans|plan-customization)(\/|$)/, '/pages/join'],
-  [/^\/(book-online|service-page|booking-calendar|booking-form)(\/|$)/, '/pages/play'],
-  [/^\/(event-details-registration|event-details|events)(\/|$)/, '/pages/events'],
-  [/^\/(general-clean|general-clean-1|projects-8|gallery)\/?$/, '/pages/gallery'],
-  [/^\/(about|about-us)\/?$/, '/pages/about'],
-  [/^\/english-privacy-policy\/?$/, '/pages/privacy'],
-  [/^\/(english-(refund|shipping)-policy|english-terms-conditions|accessibility-statement|contact|contact-us)\/?$/, '/pages/contact'],
+  [/^\/team-3\/?$/, '/pages/team.html'],
+  [/^\/(pricing-plans|plan-customization)(\/|$)/, '/pages/join.html'],
+  [/^\/(book-online|service-page|booking-calendar|booking-form)(\/|$)/, '/pages/play.html'],
+  [/^\/(event-details-registration|event-details|events)(\/|$)/, '/pages/events.html'],
+  [/^\/(general-clean|general-clean-1|projects-8|gallery)\/?$/, '/pages/gallery.html'],
+  [/^\/(about|about-us)\/?$/, '/pages/about.html'],
+  [/^\/english-privacy-policy\/?$/, '/pages/privacy.html'],
+  [/^\/(english-(refund|shipping)-policy|english-terms-conditions|accessibility-statement|contact|contact-us)\/?$/, '/pages/contact.html'],
 ];
 const to = (location, status) => new Response(null, { status, headers: { location } });
 
 /** Where a request should go instead, if anywhere. */
 export function moved(request, url) {
   const reads = request.method === 'GET' || request.method === 'HEAD';
-  // Each page has one address, without .html, and says so for good, so search engines count every link towards it.
-  const path = reads ? url.pathname.replace(/^\/index\.html$/, '/').replace(/^(\/(?:pages\/[\w-]+|admin|club-admin))\.html$/, '$1') : url.pathname;
   // One address for everyone, so a device that was used before is still recognised.
-  if (url.hostname === HOME.slice(4)) return to(`https://${HOME}${path}${url.search}`, reads ? 301 : 308);
+  if (url.hostname === HOME.slice(4)) return to(`https://${HOME}${url.pathname}${url.search}`, reads ? 301 : 308);
   // Always the secure address on the club's own name.
-  if (url.hostname === HOME && url.protocol === 'http:') return to(`https://${HOME}${path}${url.search}`, reads ? 301 : 308);
+  if (url.hostname === HOME && url.protocol === 'http:') return to(`https://${HOME}${url.pathname}${url.search}`, reads ? 301 : 308);
   const old = reads && MOVED.find(([re]) => re.test(url.pathname));
-  if (old) return to(`${url.origin}${old[1]}`, 301);
-  return path !== url.pathname ? to(`${url.origin}${path}${url.search}`, 301) : null;
+  return old ? to(`${url.origin}${old[1]}`, 301) : null;
 }
 
 const esc = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
