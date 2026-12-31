@@ -21,7 +21,7 @@
     const EXTRAS = { players: ['Players', 'See and change players’ contact details and profiles, and add players.'], money: ['Money', 'Balances, payments, costs, memberships, jerseys and reports. Charge games and add payments.'], website: ['Website', 'The notice, contact details, homepage words and the Our Team page.'] };
     const can = (extra) => isAdmin() || (user.can || []).includes(extra);
     /** A player's name, as a link to their page for logins that may open it. */
-    const nameLink = (name, id) => (id && can('players') ? button(name, () => openPerson(id), 'textlink') : name);
+    const nameLink = (name, id) => (id ? button(name, () => openPerson(id), 'textlink') : name);
     const admin = async (method, path, data) => {
         try { return await api(method, '/admin' + path, data ?? (method === 'POST' ? {} : undefined)); } catch (e) { if (e.status === 401) showLogin(); throw e; }
     };
@@ -92,7 +92,9 @@
         if (!dialog.open) dialog.showModal();
         return inputs;
     }
-    const done = (message) => { dialog.close(); toast(message); render(); };
+    const done = (message) => { const back = pv.id; pv.id = null; dialog.close(); toast(message); render(); if (back) openPerson(back, true); };
+    // Closing the profile lets go of it. Closing a form that was opened from it goes back to it.
+    dialog.addEventListener('close', () => { if (dialog.querySelector('[data-person]')) pv.id = null; else if (pv.id) openPerson(pv.id, true); });
     const confirmForm = (title, text, label, run) => openForm(title, [], run, label, text, { danger: true });
     /** Match reports, training plans and awards live in their own file (matchday-admin.js). */
     const MD = window.ClubMatchday({ el, admin, card, table, select, button, pill, act, toast, done, openForm, copy, count, day, time, dialog, render: () => render() });
@@ -665,8 +667,8 @@
             const rows = d.rows.filter((p) => SHOW[find.show][1](p) && (!find.q || `${p.name} ${p.email || ''} ${p.phone || ''}`.toLowerCase().includes(find.q.toLowerCase())));
             const total = rows.reduce((n, p) => n + (p.balance || 0), 0);
             holder.replaceChildren(card(count(rows.length, 'player'), money ? (total < 0 ? `Together they owe ${euro(-total)}` : `Together they hold ${euro(total)}`) : 'Position and rating are used to make fair teams: only staff see ratings. A note is for that player alone, in their own area.',
-                table(['Name', 'Position', 'Rating', ...(money ? ['#Balance'] : []), '#Games', 'Last played', 'Coach’s note', ...(money || full ? [''] : [])], rows.map((p) => [[nameLink(p.name, p.id), p.is_new ? pill('New', 'warn') : null, p.member ? pill('Member', 'good') : null, p.show_on_site ? pill('On the website') : null], positionSelect(p), ratingSelect(p), ...(money ? [balance(p.balance)] : []), p.games, p.last_played ? el('span', { cls: 'nowrap' }, longDay(p.last_played)) : '–', MD.noteButton(p),
-                    ...(money || full ? [el('span', { cls: 'bar' }, money && button('Add payment', () => paymentForm(p), 'small'), full && button('Open', () => openPerson(p.id), 'small'))] : [])]), 'No players match.')));
+                table(['Name', 'Position', 'Rating', ...(money ? ['#Balance'] : []), '#Games', 'Last played', 'Coach’s note', ''], rows.map((p) => [[nameLink(p.name, p.id), p.is_new ? pill('New', 'warn') : null, p.member ? pill('Member', 'good') : null, p.show_on_site ? pill('On the website') : null], positionSelect(p), ratingSelect(p), ...(money ? [balance(p.balance)] : []), p.games, p.last_played ? el('span', { cls: 'nowrap' }, longDay(p.last_played)) : '–', MD.noteButton(p),
+                    ...[el('span', { cls: 'bar' }, money && button('Add payment', () => paymentForm(p), 'small'), button('Profile', () => openPerson(p.id), 'small'))]]), 'No players match.')));
         };
         draw();
         const show = Object.keys(SHOW).filter((k) => ({ owe: money, credit: money, member: money || full, fresh: full, archived: full }[k] ?? true));
@@ -715,48 +717,48 @@
     const paymentForm = (p) => openForm(`Payment from ${p.name}`, [{ name: 'amount_cents', label: 'Amount (€)', type: 'money', min: 0.01, value: p.balance < 0 ? -p.balance : null }, { name: 'method', label: 'Paid by', options: MANUAL }, { name: 'paid_on', label: 'Date', type: 'date', value: todayIso(), max: todayIso() }, { name: 'description', label: 'Note (optional)', required: false }],
         async (v) => { await admin('POST', '/payments', { ...v, person_id: p.id }); done('Payment added to their balance.'); }, 'Add payment', 'Payments made on the website are added automatically. Use this for cash, bank transfers and the old SumUp link.');
 
-    async function openPerson(id) {
-        let list, p;
-        try { [{ rows: list }, p] = await Promise.all([admin('GET', '/people'), admin('GET', '/people/' + id)]); } catch (e) { toast(e.message); return; }
-        const x = list.find((r) => r.id === id) || { ...p, balance: 0, games: 0 };
-        const money = can('money'), owner = isAdmin(); // links that sign a player in, and merging, stay with the Super Admin
+    /* ---------- One player: the profile ---------- */
+    let PV = null;
+    const pv = { id: null, json: '', unit: 'month', open: {} }; // what the open profile shows, kept while it refreshes
+    /** A player's profile. `quiet`: say nothing if they are gone; 'tick': the minute's check, which redraws only when something changed. */
+    async function openPerson(id, quiet) {
+        let p;
+        try { p = await admin('GET', `/people/${id}/profile`); } catch (e) { if (!quiet) toast(e.message); if (quiet !== 'tick') pv.id = null; return; }
+        const showing = dialog.open && dialog.querySelector('[data-person]')?.dataset.person === id;
+        const json = JSON.stringify(p);
+        if (quiet === 'tick' && (!showing || json === pv.json)) return;
+        PV = PV || window.ClubPerson({ el, button, pill, table, tile, balance, face, euro, day, longDay, count, starRating, columns, bars, openSession: (sid) => { dialog.close(); openSession(sid); }, POSITIONS, GENDERS, SPORTS, NAMES, ORDER_STATUS, WEEKDAYS, birthday });
+        if (pv.last !== id) pv.open = {}; // a different player starts closed; the same one keeps what was open
+        pv.last = id;
+        const top = showing ? dialog.scrollTop : 0;
+        pv.id = id; pv.json = json;
+        const x = { id, name: p.name, position: p.position, rating: p.rating, coach_note: p.coach_note, balance: p.money?.balance ?? 0, games: p.play.played, member: p.member?.is, ends_on: p.member?.ends_on, member_flag: p.member?.by_hand, archived: p.archived };
+        const money = can('money'), full = can('players'), owner = isAdmin(); // links that sign a player in, and merging, stay with the Super Admin
         const patch = (data, message) => act(async () => { await admin('PATCH', '/people/' + id, data); done(message); });
         const share = act(async () => {
             const { link } = await admin('POST', `/people/${id}/link`);
             const text = `Hi ${x.name.split(' ')[0]}, this is your private BASCI link. Open it once on your phone and you can choose your position, join games and pay with one tap${x.balance < 0 ? `. You currently owe ${euro(-x.balance)}` : ''}. Please don’t share it: ${link}`;
             await copy(text, 'Copied. Send it to this player only.');
         });
-        openPanel(true,
-            el('div', { cls: 'bar' }, el('span', { cls: 'who-face' }, face({ name: x.name, avatar: p.avatar })), el('h2', { style: 'margin-right:auto' }, x.name), money ? balance(x.balance) : null, button('Close', () => dialog.close(), 'small')),
-            el('p', { cls: 'muted' }, [POSITIONS[x.position], `${starRating(x.rating)}`, count(x.games, 'game'), x.member ? (x.ends_on ? `Member until ${longDay(x.ends_on)}` : 'Member discount on') : 'Not a member', p.email, p.phone].filter(Boolean).join(' · ')),
-            el('p', { cls: 'muted' }, [birthday(p) && `Birthday ${birthday(p)}`, p.age && `Age ${p.age}`, GENDERS[p.gender], p.size && `Size ${p.size}`, p.interests.map((i) => SPORTS[i]).join(', '), p.show_on_site ? 'Shown on the website' : 'Not shown on the website'].filter(Boolean).join(' · ')),
-            p.is_new ? el('div', { cls: 'note' }, el('p', {}, 'Signed up on the website. Is this someone already in your list?'), el('div', { cls: 'bar' }, button('They’re new', patch({ is_new: false }, 'Marked as checked.')), owner && button('Merge with an existing player', () => merge(x, list)))) : null,
+        const actions = full ? [
+            p.is_new ? el('div', { cls: 'note' }, el('p', {}, 'Signed up on the website. Is this someone already in your list?'), el('div', { cls: 'bar' }, button('They’re new', patch({ is_new: false }, 'Marked as checked.')), owner && button('Merge with an existing player', act(async () => merge(x, (await admin('GET', '/people')).rows))))) : null,
             el('div', { cls: 'bar' }, money && button('Add payment', () => paymentForm(x), 'primary'), owner && button('Copy private link', share),
                 button('Edit', () => openForm(`Edit ${x.name}`, [{ name: 'name', label: 'Name', value: x.name, full: true }, { name: 'position', label: 'Position', options: POSITION_OPTIONS, value: x.position }, { name: 'rating', label: 'Rating (only staff see it)', options: [1, 2, 3, 4, 5].map((n) => [n, starRating(n)]), value: x.rating }, { name: 'email', label: 'Email', type: 'email', required: false, value: p.email }, { name: 'phone', label: 'Phone', type: 'tel', required: false, value: p.phone }, ...(money ? [{ name: 'member_flag', label: 'Give the member discount', options: YESNO, value: x.member_flag ? 'yes' : 'no', hint: 'On top of any membership with dates.' }] : []), { name: 'archived', label: 'Hide from lists', options: YESNO, value: x.archived ? 'yes' : 'no', hint: 'Keeps their history.' }],
                     async (v) => { await admin('PATCH', '/people/' + id, { ...v, rating: Number(v.rating), ...(money ? { member_flag: v.member_flag === 'yes' } : {}), archived: v.archived === 'yes' }); done('Player saved.'); })),
-                button('Details and avatar', () => detailsForm(p)),
+                button('Details and avatar', act(async () => detailsForm(await admin('GET', '/people/' + id)))), MD.noteButton(x),
                 money && button('Correct balance', () => openForm(`Correct ${x.name}’s balance`, [{ name: 'way', label: 'Change', options: [['1', 'Add'], ['-1', 'Take away']] }, { name: 'amount_cents', label: 'Amount (€)', type: 'money', min: 0.01 }, { name: 'note', label: 'Reason', full: true }], async (v) => { await admin('POST', `/people/${id}/adjust`, { amount_cents: v.amount_cents * Number(v.way), note: v.note }); done('Balance corrected.'); }, 'Save', `Balance now: ${x.balance < 0 ? 'owes ' : ''}${euro(Math.abs(x.balance))}. This is not counted as money received.`)),
-                money && button('Add membership', () => memberForm(x)), owner && button('Merge', () => merge(x, list)),
-                owner && button('Replace link', () => confirmForm(`Replace ${x.name}’s private link?`, 'Their old link stops working on every device. Use this if it was shared by mistake.', 'Replace link', async () => { await admin('POST', `/people/${id}/link`, { renew: true }); done('Old link cancelled. Copy the new one from their page.'); }))),
-            el('h3', {}, 'Days played'), history(p.games, money),
-            p.memberships.length ? [el('h3', {}, 'Memberships'), table(['Plan', 'From', 'Until', ...(money ? ['#Paid'] : []), ''], p.memberships.map((m) => [m.plan, longDay(m.starts_on), longDay(m.ends_on), ...(money ? [m.amount_cents ? euro(m.amount_cents) : '–'] : []), m.status === 'cancelled' ? pill('Ended', 'bad') : m.ends_on < todayIso() ? pill('Run out') : pill('Active', 'good')]))] : null,
-            p.orders.length ? [el('h3', {}, 'Jerseys'), table(['Paid on', 'Size', 'On the back', ...(money ? ['#Paid'] : []), 'Status'], p.orders.map((o) => [longDay(o.paid_on), o.size, [o.print_name, o.print_number].filter(Boolean).join(' ') || 'Plain', ...(money ? [euro(o.amount_cents)] : []), o.status === 'cancelled' ? 'Refunded' : ORDER_STATUS[o.status]]))] : null,
-            money ? el('h3', {}, 'Money') : null,
-            money && table(['Date', 'What', '#Amount'], p.ledger.map((l) => [el('span', { cls: 'nowrap' }, longDay(l.on_date)), l.note, el('span', { cls: l.amount_cents < 0 ? '' : 'plus' }, `${l.amount_cents > 0 ? '+' : ''}${euro(l.amount_cents)}`)]), 'No payments or games yet.'));
+                money && button('Add membership', () => memberForm(x)), owner && button('Merge', act(async () => merge(x, (await admin('GET', '/people')).rows))),
+                owner && button('Replace link', () => confirmForm(`Replace ${x.name}’s private link?`, 'Their old link stops working on every device. Use this if it was shared by mistake.', 'Replace link', async () => { await admin('POST', `/people/${id}/link`, { renew: true }); done('Old link cancelled. Copy the new one from their page.'); })))]
+            : [el('div', { cls: 'bar' }, el('label', {}, 'Position ', positionSelect(x)), el('label', {}, 'Rating ', ratingSelect(x)), MD.noteButton(x), money && button('Add payment', () => paymentForm(x), 'primary'))];
+        const draw = (at) => {
+            openPanel(true, ...PV.view(p, pv, { actions, close: () => dialog.close(), redraw: () => draw(dialog.scrollTop) }));
+            dialog.firstChild.dataset.person = id; dialog.scrollTop = at;
+        };
+        draw(top);
     }
     function detailsForm(p) {
         const more = profile(p, { self: false, show: p.show_on_site });
         openForm(`${p.name.trim()}’s details`, [], async () => { await admin('PATCH', '/people/' + p.id, more.read()); done('Details saved.'); }, 'Save', null, { extra: () => more.node });
-    }
-    function history(games, money = true) {
-        const played = games.filter((g) => g.status !== 'cancelled' && g.attended !== 0 && g.starts_at.slice(0, 10) <= todayIso());
-        if (!games.length) return el('p', { cls: 'muted' }, 'No games yet.');
-        const year = todayIso().slice(0, 4);
-        const days = WEEKDAYS.map((n, i) => [n, played.filter((g) => weekday(g.starts_at) === i).length]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).map(([n, c]) => count(c, n));
-        const months = Object.entries(played.reduce((o, g) => { const k = day(g.starts_at, { month: 'short', year: 'numeric' }); o[k] = (o[k] || 0) + 1; return o; }, {})).map(([m, n]) => `${m}: ${n}`);
-        return el('div', {}, el('div', { cls: 'tiles' }, tile('Days played', played.length, days.join(', ') || 'None yet'), tile(`In ${year}`, played.filter((g) => g.starts_at.startsWith(year)).length), tile('No-shows', games.filter((g) => g.attended === 0).length), tile('Last played', played.length ? day(played[0].starts_at, { day: 'numeric', month: 'short' }) : '–', played.length ? `First: ${longDay(played.at(-1).starts_at.slice(0, 10))}` : '')),
-            el('details', { cls: 'more' }, el('summary', {}, 'Every day'), el('div', {}, months.length ? el('p', { cls: 'muted' }, months.join(' · ')) : null, table(['Date', 'Game', 'Place', ...(money ? ['#Charged'] : []), ''], games.map((g) => [el('span', { cls: 'nowrap' }, day(g.starts_at, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })), button(g.title, () => openSession(g.id), 'textlink'), g.venue || '–', ...(money ? [g.charged_cents ? euro(g.charged_cents) : g.free ? 'Free' : '–'] : []),
-                g.status === 'cancelled' ? pill('Cancelled', 'bad') : g.attended === 0 ? pill('No-show', 'warn') : g.starts_at.slice(0, 10) > todayIso() ? pill('Signed up') : pill('Played', 'good')])))));
     }
     const merge = (x, list) => openForm(`Merge ${x.name}`, [{ name: 'into', label: 'Keep this player', options: list.filter((p) => p.id !== x.id).map((p) => [p.id, `${p.name} (${p.balance < 0 ? 'owes ' : ''}${euro(Math.abs(p.balance))})`]), full: true }],
         async (v) => { await admin('POST', `/people/${x.id}/merge`, { into: v.into }); done('Players merged.'); }, 'Merge', `All of ${x.name}’s games, payments and balance move to the player you choose, and ${x.name} is removed. This can’t be undone.`, { danger: true });
@@ -1114,7 +1116,7 @@
     let typed = false; // something on the screen was filled in or changed since it was drawn
     for (const kind of ['input', 'change']) view.addEventListener(kind, () => { typed = true; });
     const follow = () => { if (['home', 'sessions', 'events'].includes(parent(current()[0])) && !typed && !dialog.open && !view.querySelector('details[open]') && !(view.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) render({ quiet: true }); };
-    setInterval(() => { if (user && !$('app').hidden && !document.hidden) { countAlerts(); refreshUser(); follow(); } }, 60000);
+    setInterval(() => { if (user && !$('app').hidden && !document.hidden) { countAlerts(); refreshUser(); follow(); if (pv.id) openPerson(pv.id, 'tick'); } }, 60000);
     document.addEventListener('visibilitychange', () => { if (user && !$('app').hidden && !document.hidden) { refreshUser(); follow(); } });
     start().catch(showLogin);
 })();

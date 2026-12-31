@@ -28,6 +28,7 @@ Match day (everything here comes from Club Admin and is drawn by `js/matchday.js
 - **Player of the month.** Worked out from published reports, or chosen by hand in Club Admin.
 - **Training plans.** A practice session gets a timed plan from the drill library in `backend/src/drills.js`. Captain/Coach can reorder, swap, edit, add their own drill or video. The YouTube links were checked on 31 December 2026: check them again now and then, a video can be taken down.
 - **A player's own card** on the booking page: next game and team, last stars and remark, the coach's note, badges. Skill ratings stay inside Club Admin. Players who hid their name stay hidden everywhere.
+- **A profile for every player in Club Admin** (`js/club/person-admin.js`, server `backend/src/person.js`): contact details, what they paid by week and by month, every payment, their games, stars and awards. It refreshes by itself while open. Contact details need the Players permission and money needs Money; a plain Captain/Coach sees how the player plays and nothing private.
 - **Pop-up, weather, headlines, sounds.** The homepage pop-up shows the next game and next event once a day. Weather is from Open-Meteo (free, no key; only the place and date are sent). Headlines link to BBC Sport's football feed. Sounds are made in the browser by `js/sfx.js` (no audio files) and have a mute button. Each has a switch on the Website screen.
 
 Where things are kept:

@@ -813,6 +813,36 @@ test('the Super Admin chooses what each Captain/Coach login can use, and it appl
   assert.equal((await get('/sessions')).status, 200);
   await admin('DELETE', '/expenses/' + ink.id); await admin('DELETE', '/staff/' + (await sid()).id);
 });
+test('a player’s profile: everything in one place, and each login sees only its share', async () => {
+  const s = await past({ title: 'Profile game' }); await addKnown('Profile Player', { phone: '0861112223', birth_day: 9, birth_month: 2, age: 28, gender: 'man', size: 'L' }); const pid = (await person('Profile Player')).id;
+  await admin('POST', `/sessions/${s.id}/players`, { person_ids: [pid] });
+  assert.equal((await admin('POST', '/payments', { person_id: pid, amount_cents: 1500, method: 'cash', paid_on: day(0), description: 'Profile cash' })).status, 201);
+  assert.equal((await admin('POST', '/payments', { person_id: pid, amount_cents: 700, method: 'bank', paid_on: day(-200), description: 'Long ago' })).status, 201);
+  await admin('PATCH', '/people/' + pid, { coach_note: 'Profile note.' });
+  const get = (c) => admin('GET', `/people/${pid}/profile`, undefined, c);
+  const p = (await get(cookie)).data;
+  assert.deepEqual([p.name, p.phone, p.gender, p.size, p.coach_note, p.sees.contact, p.sees.money], ['Profile Player', '0861112223', 'man', 'L', 'Profile note.', true, true]);
+  assert.deepEqual([p.money.paid_cents, p.money.net_cents, p.money.payments, p.money.week_cents, p.money.month_cents, p.money.last.amount_cents, p.money.last.method], [2200, 2200, 2, 1500, 1500, 1500, 'cash']);
+  assert.equal(p.money.balance, 2200 - (p.money.charged_cents || 0)); assert.equal(p.payments.length, 2); assert.ok(p.ledger.length >= 2);
+  assert.deepEqual(p.money.by_method.map((x) => [x.name, x.cents]), [['cash', 1500], ['bank', 700]]);
+  assert.equal(p.weeks.length, 12); assert.equal(p.months.length, 12); assert.equal(p.weeks[0].paid_cents, 1500); assert.equal(p.months[0].paid_cents, 1500);
+  assert.equal(p.weeks.reduce((n, w) => n + w.paid_cents, 0), 1500, 'the old payment is outside the last 12 weeks'); assert.equal(p.months.reduce((n, m) => n + m.paid_cents, 0), 2200);
+  assert.equal(p.play.played, 1); assert.equal(p.games.length, 1); assert.equal(p.games[0].title, 'Profile game'); assert.equal(p.weeks.reduce((n, w) => n + w.games, 0) + p.months.reduce((n, m) => n + m.games, 0) > 0, true);
+  assert.ok(p.weeks[0].from <= day(0) && p.weeks[0].to >= day(0), 'the first week is this one'); assert.equal(new Date(p.weeks[0].from + 'T00:00:00Z').getUTCDay(), 1, 'weeks start on Monday');
+  // What each kind of login is sent.
+  const made = await admin('POST', '/staff', { name: 'Profile Coach', can: [] });
+  const c = (await api('POST', '/api/admin/login', { password: made.data.code, role: 'captain' }, { 'cf-connecting-ip': `10.8.0.${ip++ & 255}` })).headers.get('set-cookie').split(';')[0];
+  const sid = (await admin('GET', '/staff')).data.find((x) => x.name === 'Profile Coach').id; const set = (can) => admin('PUT', `/staff/${sid}/can`, { can });
+  const money = /1500|2200|"balance|charged_cents|paid_cents|amount_cents|"ledger|"payments":\[|"money":\{/, contact = /0861112223|birth_|"gender|"email|"size|"phone/;
+  let t = JSON.stringify((await get(c)).data);
+  assert.ok(!money.test(t) && !contact.test(t), 'a plain Captain/Coach: how they play, nothing private'); assert.ok(/Profile note\./.test(t) && /"rating"/.test(t) && /"games"/.test(t));
+  await set(['players']); t = JSON.stringify((await get(c)).data); assert.ok(contact.test(t) && !money.test(t), 'Players: contact details, no money');
+  await set(['money']); t = JSON.stringify((await get(c)).data); assert.ok(money.test(t) && !contact.test(t), 'Money: money, no contact details');
+  assert.equal((await api('GET', `/api/admin/people/${pid}/profile`)).status, 401, 'never without signing in'); assert.equal((await get(cookie.replace(/.$/, 'x'))).status, 401);
+  assert.equal((await admin('GET', '/people/nobody/profile')).status, 404);
+  await set([]); await admin('PATCH', '/people/' + pid, { archived: true }); assert.equal((await get(c)).status, 404, 'hidden players stay with logins that have Players'); assert.equal((await get(cookie)).status, 200);
+});
+
 test('members give their details, are 18 or over, and appear on the website when they agree', async () => {
   const join_ = (o, token) => visitor('/api/join', { plan_id: 'adult', ...DETAILS, name: 'Ana Silva', email: 'ana@example.com', ...o }, token);
   const wall = async (n) => (await api('GET', '/api/members')).data.find((m) => m.name === n);

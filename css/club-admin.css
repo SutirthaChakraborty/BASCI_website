@@ -154,3 +154,24 @@ td small { display: block; color: var(--ink2); }
 .plan__tools { grid-column: 1 / -1; } .plan__tools label { font-size: 14px; } .plan__tools select { max-width: 170px; min-height: 32px; padding: 3px 8px; font-size: 14px; }
 @media (min-width: 900px) { .plan__part { grid-template-columns: 64px minmax(0, 1fr) auto; align-items: start; } .plan__tools { grid-column: auto; justify-content: flex-end; max-width: 430px; } }
 .login form > a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; }
+
+/* ---------- One player's profile ---------- */
+.pf-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: start; }
+.pf-face .face, .pf-face > * { width: 72px; height: 72px; border-radius: 50%; font-size: 26px; }
+.pf-name { display: grid; gap: 6px; } .pf-name h2 { font-size: 24px; line-height: 1.15; overflow-wrap: anywhere; } .pf-name .pill { margin: 0 4px 4px 0; }
+.pf-part { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); border-top: 1px solid var(--line); padding-top: 16px; }
+.pf-part h3 { font-size: 18px; } .pf-part h4 { font-size: 14px; margin-bottom: 6px; }
+.pf-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px 20px; margin: 0; }
+.pf-facts dt { font-size: 13px; color: var(--ink2); } .pf-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; } .pf-facts .wide { grid-column: 1 / -1; }
+.pf-facts a { color: var(--green); display: inline-flex; align-items: center; min-height: 32px; }
+.pf-switch button.is-on { background: var(--green); color: #fff; border-color: var(--green); }
+.pf-periods { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); } .pf-chart { overflow-x: auto; }
+.pf-two { display: grid; gap: 16px 28px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.pf-stars { color: #8a6500; letter-spacing: 1px; white-space: nowrap; } .pf-stars i { font-style: normal; color: #c9cdc9; }
+.tile.pf-bad strong { color: #8c1a25; }
+.pf-foot { font-size: 13px; }
+@media (max-width: 640px) {
+    .pf-head { grid-template-columns: auto minmax(0, 1fr); } .pf-head > button { grid-column: 1 / -1; justify-self: end; grid-row: 1; }
+    .pf-face .face, .pf-face > * { width: 56px; height: 56px; font-size: 20px; } .pf-name h2 { font-size: 21px; }
+    .pf-facts { grid-template-columns: 1fr 1fr; } .pf-switch button { min-height: 44px; flex: 1; }
+}

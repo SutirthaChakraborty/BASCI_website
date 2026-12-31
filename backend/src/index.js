@@ -13,6 +13,7 @@ import * as records from './records.js';
 import { avatarImage } from './profile.js';
 import { sharePage } from './share.js';
 import * as matchday from './matchday.js';
+import { personProfile } from './person.js';
 import { news, refreshExtras } from './extras.js';
 
 async function login({ request, env, url, data }) {
@@ -90,6 +91,7 @@ const routes = [
   ['POST', '/api/admin/check-payments', admin.checkPayments, 'money'],
   ['POST', '/api/admin/people', admin.addPerson, 'players'],
   ['GET', '/api/admin/people/:id', admin.getPerson, 'players'],
+  ['GET', '/api/admin/people/:id/profile', personProfile, 'captain'],
   ['POST', '/api/admin/people/:id/adjust', admin.adjustBalance, 'money'],
   ['POST', '/api/admin/people/:id/link', admin.personLink],
   ['POST', '/api/admin/people/:id/merge', admin.mergePeople],
