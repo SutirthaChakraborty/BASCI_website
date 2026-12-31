@@ -19,7 +19,7 @@
         if (!club.payments) throw new Error('Online payment is not switched on yet.');
     } catch {
         // This copy of the site has no booking service, or it isn't answering.
-        const live = 'https://basci.basci-backend.workers.dev/pages/join.html';
+        const live = 'https://www.bascisports.com/pages/join.html';
         form.replaceWith(el('div', { cls: 'club-empty' }, el('h3', {}, 'Joining isn’t available here right now'), el('p', {}, 'Nothing has been charged. Please try again in a few minutes, or message the club.'),
             el('div', { cls: 'btn-row' }, el('a', { cls: 'btn btn--primary', href: live }, 'Try again'), el('a', { cls: 'btn btn--outline', href: 'contact.html' }, 'Contact the club'))));
         return;

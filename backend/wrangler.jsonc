@@ -1,5 +1,7 @@
 {
   "name": "basci",
+  // The club's own Cloudflare account (bengalsportsireland). Sign in with: XDG_CONFIG_HOME=~/.config/basci-cloudflare npx wrangler login
+  "account_id": "0f8d89b9ad0fba5bb44c8fd34cfc441a",
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
   // Copies only the public website files into dist/, so secrets and backend code are never served.
@@ -9,10 +11,11 @@
   // The club's own address is routed here with: npx wrangler deploy --route "www.bascisports.com/*" --route "bascisports.com/*" (once is enough).
   // It is not listed here, because the local copy would then think it is the live site. The first address keeps working too.
   "workers_dev": true,
+  "routes": [{ "pattern": "bascisports.com/*", "zone_name": "bascisports.com" }, { "pattern": "www.bascisports.com/*", "zone_name": "bascisports.com" }],
   // Pages go through the Worker, so old addresses are redirected. Pictures, styles and scripts are served directly.
   "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/*", "!/assets/*", "!/css/*", "!/js/*"] },
   "d1_databases": [
     // The live database is kept in the EU. The preview id keeps local work on its own database on this computer.
-    { "binding": "DB", "database_name": "basci", "database_id": "98e63e8e-22a5-4017-b1dd-82988b0f277a", "preview_database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+    { "binding": "DB", "database_name": "basci", "database_id": "dddbbf9b-cab1-475e-abe5-274dde564a86", "preview_database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
   ]
 }
