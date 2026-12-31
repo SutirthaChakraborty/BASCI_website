@@ -2,6 +2,8 @@
 // Unchanged files are left alone, so the local server isn't asked to reload all the pictures.
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { writeSitemap } from './sitemap.mjs';
+writeSitemap();
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const PUBLIC = ['index.html', 'admin.html', 'club-admin.html', 'robots.txt', 'sitemap.xml', 'css', 'js', 'pages', 'assets'];
