@@ -11,7 +11,8 @@
   // The club's own address is routed here with: npx wrangler deploy --route "www.bascisports.com/*" --route "bascisports.com/*" (once is enough).
   // It is not listed here, because the local copy would then think it is the live site. The first address keeps working too.
   "workers_dev": true,
-  "routes": [{ "pattern": "bascisports.com/*", "zone_name": "bascisports.com" }, { "pattern": "www.bascisports.com/*", "zone_name": "bascisports.com" }],
+  // The club's two addresses are attached to the site in Cloudflare (see the README). They are not listed here,
+  // because the practice copy on this computer would then answer as bascisports.com and send every page to the live site.
   // Pages go through the Worker, so old addresses are redirected. Pictures, styles and scripts are served directly.
   "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/*", "!/assets/*", "!/css/*", "!/js/*"] },
   "d1_databases": [

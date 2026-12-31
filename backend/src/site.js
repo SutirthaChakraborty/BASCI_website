@@ -17,6 +17,8 @@ export function moved(request, url) {
   const reads = request.method === 'GET' || request.method === 'HEAD';
   // One address for everyone, so a device that was used before is still recognised.
   if (url.hostname === HOME.slice(4)) return to(`https://${HOME}${url.pathname}${url.search}`, reads ? 301 : 308);
+  // Always the secure address on the club's own name.
+  if (url.hostname === HOME && url.protocol === 'http:') return to(`https://${HOME}${url.pathname}${url.search}`, reads ? 301 : 308);
   const old = reads && MOVED.find(([re]) => re.test(url.pathname));
   return old ? to(`${url.origin}${old[1]}`, 301) : null;
 }

@@ -98,7 +98,10 @@ test('the club’s own address: one home, old links still work, and a missing pa
   const as = (host, path, method = 'GET') => new Promise((done, fail) => { const q = request({ host: '127.0.0.1', port: PORT, path, method, headers: { host, accept: 'text/html' } }, (r) => { let b = ''; r.on('data', (d) => (b += d)); r.on('end', () => done({ status: r.statusCode, to: r.headers.location, body: b })); }); q.on('error', fail); q.end(); });
   assert.deepEqual(await as('bascisports.com', '/pages/play.html?x=1#y').then((r) => [r.status, r.to]), [301, 'https://www.bascisports.com/pages/play.html?x=1']);
   assert.deepEqual(await as('bascisports.com', '/api/book', 'POST').then((r) => [r.status, r.to]), [308, 'https://www.bascisports.com/api/book']);
-  assert.equal((await as('www.bascisports.com', '/')).status, 200); assert.equal((await as('www.bascisports.com', '/api/plans')).status, 200);
+  // this practice copy is reached without the padlock, and the club's own name always moves to the secure address
+  // (the practice server rewrites the start of that address back to its own, so only the rest is compared)
+  assert.deepEqual(await as('www.bascisports.com', '/pages/team.html?a=1').then((r) => [r.status, r.to.replace(/^https?:/, '')]), [301, '//www.bascisports.com/pages/team.html?a=1']);
+  assert.deepEqual(await as('www.bascisports.com', '/api/book', 'POST').then((r) => [r.status, r.to.replace(/^https?:/, '')]), [308, '//www.bascisports.com/api/book']);
   for (const [old, now] of [['/team-3', 'team'], ['/pricing-plans/list', 'join'], ['/plan-customization', 'join'], ['/book-online', 'play'], ['/service-page/weekly-football', 'play'], ['/event-details-registration/badminton-tournament', 'events'], ['/general-clean-1', 'gallery'], ['/projects-8', 'gallery'], ['/english-privacy-policy', 'privacy'], ['/english-refund-policy', 'contact']]) {
     const r = await api('GET', old); assert.deepEqual([r.status, r.headers.get('location')], [301, `${BASE}/pages/${now}.html`], old);
     assert.equal((await fetch(BASE + old)).status, 200, old);
