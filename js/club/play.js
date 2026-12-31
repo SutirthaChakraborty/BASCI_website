@@ -93,12 +93,14 @@
         return el('div', { cls: 'ticket__place' }, w.eircode ? el('span', {}, w.eircode) : null, el('a', { cls: 'club-link', href: w.directions, target: '_blank', rel: 'noopener' }, w.exact ? 'Directions' : 'Find on Google Maps'), toggle, holder);
     }
     /** Where the game stands: collecting players, waiting for the pitch, or on. */
+    /** "9 more players needed": how many are still missing, in plain words. */
+    const missing = (s) => { const n = s.needed - s.players.length, w = s.event ? ['person', 'people'] : ['player', 'players']; return `${n} ${s.players.length ? 'more ' : ''}${n === 1 ? w[0] : w[1]} needed`; };
     function stage(s) {
         const n = s.players.length;
         if (s.event && s.confirmed) return null;
         if (s.confirmed) return el('p', { cls: 'stage stage--on' }, el('strong', {}, s.event ? 'It’s going ahead' : 'Game on'), s.event ? '' : ' The pitch is booked.');
         const enough = n >= s.needed;
-        return el('div', { cls: 'stage' }, el('p', {}, el('strong', {}, enough ? 'Enough players.' : `${n} of ${s.needed} ${s.event ? 'people' : 'players'} needed.`), enough ? ` The club is booking ${s.event ? 'it' : 'the pitch'} now.` : ` The club books ${s.event ? 'it' : 'the pitch'} when enough have signed up.`),
+        return el('div', { cls: 'stage' }, el('p', {}, el('strong', {}, enough ? (s.event ? 'Enough people.' : 'Enough players.') : `${missing(s)}.`), enough ? ` The club is booking ${s.event ? 'it' : 'the pitch'} now.` : ` ${n ? `${n} of ${s.needed} signed up so far.` : 'Be the first to sign up.'} The club books ${s.event ? 'it' : 'the pitch'} once ${s.needed === 1 ? 'one has' : `all ${s.needed} have`} signed up.`),
             el('div', { cls: 'stage__bar', 'aria-hidden': 'true' }, el('i', { style: `width: ${Math.min(100, Math.round(n / s.needed * 100))}%` })));
     }
     const EVENTS = { tournament: 'Tournament', women: 'Women’s event', social: 'Meet and greet', badminton: 'Badminton', cricket: 'Cricket', hike: 'Hike', other: 'Event' };
@@ -173,6 +175,7 @@
         ticket.classList.add('is-chosen');
         ticket.scrollIntoView({ block: 'center' });
     }
+    let drawn = '';
     async function load({ quiet = false } = {}) {
         player = await window.Club.me();
         if (!quiet || !$('me').querySelector('details[open]')) $('me').replaceChildren(player ? myCard(player) : '');
@@ -182,7 +185,12 @@
         try {
             const list = await api('GET', '/sessions');
             $('split').hidden = !list.some((s) => s.pricing === 'split');
+            const now = JSON.stringify(list);
+            if (quiet && now === drawn) { await asking; return; } // nothing new: leave the page as the visitor has it
+            drawn = now;
+            const open = [...$('sessions').querySelectorAll('article:has(details[open])')].map((a) => a.id);
             $('sessions').replaceChildren(...(list.length ? list.map(card) : [el('div', { cls: 'club-empty' }, el('h3', {}, 'No sessions open yet'), el('p', {}, 'New sessions are announced in the WhatsApp group.'), whatsappLink())]));
+            for (const id of open) document.getElementById(id)?.querySelector('details')?.setAttribute('open', '');
             await asking;
             arrive(list);
         } catch (e) {
@@ -210,6 +218,8 @@
     let left = 0;
     document.addEventListener('visibilitychange', () => { if (document.hidden) left = Date.now(); else if (left && Date.now() - left > 15000 && !dialog.open) load({ quiet: true }); });
     window.addEventListener('pageshow', (e) => { if (e.persisted) load(); }); // coming back from the payment page
+    // Someone else signs up or pays while this page is open: the places and names follow within a minute.
+    setInterval(() => { if (!document.hidden && !dialog.open) load({ quiet: true }); }, 60000);
     api('GET', '/club').then((c) => { group = c.whatsapp; }).catch(() => { /* keep the built-in link */ });
     load();
 })();

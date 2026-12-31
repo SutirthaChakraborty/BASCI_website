@@ -51,7 +51,8 @@
     }
 
     /* ---------- Hero: today, and a clock running down to the next bookable game ---------- */
-    const needs = (g) => (g.players.length >= g.needed ? 'We have enough players and are booking the pitch.' : `Sign-ups are open: ${g.players.length} of the ${g.needed} players we need so far.`);
+    const missing = (g) => { const n = g.needed - g.players.length, w = g.event ? ['person', 'people'] : ['player', 'players']; return `${n} ${g.players.length ? 'more ' : ''}${n === 1 ? w[0] : w[1]} needed`; };
+    const needs = (g) => (g.players.length >= g.needed ? 'We have enough players and are booking the pitch.' : `Sign-ups are open: ${g.players.length ? `${g.players.length} signed up, ` : ''}${missing(g)}.`);
     let clock = 0;
     function hero(list, games) {
         const board = $('#heroBoard'), join = $('#heroJoin');
@@ -199,7 +200,7 @@
             days.replaceChildren(...list.map((s) => h('button', { type: 'button', class: 'day', 'aria-pressed': String(s === on), 'data-on': s.on },
                 h('b', {}, T.say(s.on, { weekday: 'short' })),
                 h('span', {}, h('strong', {}, s.title), `${T.say(s.on, { day: 'numeric', month: 'long' })}${s.game ? `, ${s.game.starts_at.slice(11)}` : ''}`,
-                    h('em', {}, !s.game ? s.where : !s.game.open ? 'Booking closed' : s.game.taken >= s.game.capacity ? 'Full' : s.game.confirmed ? `${s.game.capacity - s.game.taken} of ${s.game.capacity} places left` : `${s.game.players.length} of ${s.game.needed} players needed`)))));
+                    h('em', {}, !s.game ? s.where : !s.game.open ? 'Booking closed' : s.game.taken >= s.game.capacity ? 'Full' : s.game.confirmed ? `${s.game.capacity - s.game.taken} of ${s.game.capacity} places left` : s.game.players.length >= s.game.needed ? 'Enough players, booking the pitch' : missing(s.game))))));
             const g = on.game;
             const size = Math.min(22, g ? g.capacity : 14);
             const all = places(size);

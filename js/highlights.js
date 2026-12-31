@@ -21,7 +21,8 @@
     const kind = (g) => g.event_label || KINDS[g.event];
     const isOn = (g) => T.at(g.starts_at) <= T.now();
     const href = (g) => `${root}pages/play.html#book=${g.id}`;
-    const places = (g) => (g.confirmed ? `${g.capacity - g.taken} of ${g.capacity} places left` : `${g.players.length} of ${g.needed} people needed to go ahead`);
+    const missing = (g) => { const n = g.needed - g.players.length, w = g.event ? ['person', 'people'] : ['player', 'players']; return `${n} ${g.players.length ? 'more ' : ''}${n === 1 ? w[0] : w[1]} needed`; };
+    const places = (g) => (g.confirmed ? `${g.capacity - g.taken} of ${g.capacity} places left` : g.players.length >= g.needed ? 'Enough have signed up' : `${missing(g)} to go ahead`);
     const can = (g) => g.open && g.taken < g.capacity;
     const invite = (g) => `https://wa.me/?text=${encodeURIComponent([g.title, `${long(g)}, ${hours(g)}`, g.venue, `${g.price_cents ? `Sign up and pay ${euro(g.price_cents)}` : 'Sign up, it’s free'}: ${location.origin}/g/${g.id.slice(0, 8)}`].join('\n'))}`;
     const photo = (g, sizes) => { const [name, at] = PHOTOS[g.event] || PHOTOS.other; return h('img', { src: `${root}assets/images/${name}.webp`, srcset: `${root}assets/images/${name}-sm.webp 640w, ${root}assets/images/${name}.webp 1400w`, sizes, alt: '', loading: 'lazy', style: `object-position: ${at}` }); };

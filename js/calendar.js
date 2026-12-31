@@ -21,6 +21,7 @@
         return n;
     };
 
+    const missing = (g) => { const n = g.needed - g.players.length, w = g.event ? ['person', 'people'] : ['player', 'players']; return `${n} ${g.players.length ? 'more ' : ''}${n === 1 ? w[0] : w[1]} needed`; };
     let games = (await T.games()) || [];
     let events = [];
     // The weekly sessions, for the year ahead. A bookable game takes the place of the plain entry on its day.
@@ -31,7 +32,7 @@
             ...games.map((g) => ({
                 on: g.starts_at.slice(0, 10), start: g.starts_at, end: g.ends_at, title: g.title, where: g.venue, game: g,
                 kind: g.event ? (KINDS[g.event] ? g.event : 'social') : g.sport === 'other' ? 'social' : g.sport,
-                note: !g.open ? 'Booking closed' : g.taken >= g.capacity ? 'Full' : `${g.moved_from ? 'New time. ' : ''}${g.confirmed ? (g.event ? 'It’s going ahead. ' : 'Game on. ') : `Signing up: ${g.players.length} of ${g.needed} ${g.event ? 'people' : 'players'} needed. `}${g.capacity - g.taken} of ${g.capacity} places left`
+                note: !g.open ? 'Booking closed' : g.taken >= g.capacity ? 'Full' : `${g.moved_from ? 'New time. ' : ''}${g.confirmed ? (g.event ? 'It’s going ahead. ' : 'Game on. ') : `Signing up: ${g.players.length >= g.needed ? `enough ${g.event ? 'people' : 'players'}` : missing(g)}. `}${g.capacity - g.taken} of ${g.capacity} places left`
             }))
         ];
         for (const w of window.CLUB_WEEK || []) {

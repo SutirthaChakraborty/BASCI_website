@@ -13,6 +13,8 @@
     const todayIso = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Dublin' }).format(new Date());
     const shift = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
     const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+    /** "1 of 10 signed up, 9 more players needed": where a game stands before it is confirmed. */
+    const short = (n, s) => (n ? `${n} of ${s.min_players} signed up, ${count(s.min_players - n, s.event ? 'more person' : 'more player', s.event ? 'more people' : 'more players')} needed` : `No one signed up yet, ${count(s.min_players, s.event ? 'person' : 'player', s.event ? 'people' : 'players')} needed`);
     let user = null;
     const isAdmin = () => user.role === 'admin'; // the Super Admin; anyone else here is a Captain/Coach, who runs games and events
     /** What the Super Admin can switch on for a Captain/Coach login, on top of games and events. The server checks every one again. */
@@ -379,7 +381,7 @@
             const bar = !s.confirmed_at;
             return el('article', { cls: 'game' }, el('div', {}, el('h3', {}, s.title), el('p', {}, `${day(s.starts_at, { weekday: 'long', day: 'numeric', month: 'short' })}, ${when(s)}`), el('small', { cls: 'muted' }, s.venue)),
                 el('div', {}, bar ? pill(s.players >= s.min_players ? 'Ready to confirm' : 'Collecting players', s.players >= s.min_players ? 'warn' : '') : pill('Confirmed', 'good'), s.moved_from ? pill('Moved') : null),
-                el('p', {}, el('b', {}, bar ? (s.players >= s.min_players ? `${count(s.players, s.event ? 'person' : 'player', s.event ? 'people' : 'players')} signed up, ${s.min_players} needed` : `${s.players} of ${s.min_players} ${s.event ? 'people' : 'players'} needed`) : `${s.players} of ${s.capacity} places taken`), s.held ? `, ${s.held} paying now` : ''),
+                el('p', {}, el('b', {}, bar ? (s.players >= s.min_players ? `${count(s.players, s.event ? 'person' : 'player', s.event ? 'people' : 'players')} signed up, ${s.min_players} needed` : short(s.players, s)) : `${s.players} of ${s.capacity} places taken`), s.held ? `, ${s.held} paying now` : ''),
                 el('div', { cls: 'meter', 'aria-hidden': 'true' }, el('i', { style: `width:${Math.min(100, Math.round(s.players / (bar ? s.min_players : s.capacity) * 100))}%` })),
                 el('div', { cls: 'bar' }, button('Open', () => openSession(s.id), 'primary'), button('Move', () => moveForm(s)), s.status === 'open' ? whatsapp(invite(s), 'Share', 'button') : null));
         };
@@ -395,7 +397,7 @@
         if (id) return manage(id);
         const [list, asks, weekly] = await Promise.all([admin('GET', '/sessions'), admin('GET', '/polls'), admin('GET', '/weekly')]);
         const now = todayIso();
-        const state = (s) => (s.status === 'cancelled' ? pill('Cancelled', 'bad') : s.settled_at ? pill('Charged', 'good') : s.starts_at.slice(0, 10) < now ? pill('Not charged yet', 'warn') : !s.confirmed_at ? (s.players >= s.min_players ? pill('Ready to confirm', 'warn') : pill(`${s.players} of ${s.min_players} needed`)) : s.status === 'open' ? pill('Confirmed', 'good') : pill('Closed', 'warn'));
+        const state = (s) => (s.status === 'cancelled' ? pill('Cancelled', 'bad') : s.settled_at ? pill('Charged', 'good') : s.starts_at.slice(0, 10) < now ? pill('Not charged yet', 'warn') : !s.confirmed_at ? (s.players >= s.min_players ? pill('Ready to confirm', 'warn') : pill(`${s.min_players - s.players} ${s.players ? 'more ' : ''}needed`)) : s.status === 'open' ? pill('Confirmed', 'good') : pill('Closed', 'warn'));
         const row = (s) => [[el('strong', { cls: 'nowrap' }, day(s.starts_at)), el('small', { cls: 'nowrap' }, when(s))], [button(s.title, () => openSession(s.id), 'textlink'), el('small', {}, s.venue)],
             s.source === 'sheet' ? s.players : `${s.players}/${s.capacity}${s.held ? ` +${s.held} paying` : ''}`, ...(can('money') ? [s.settled_at ? euro(s.charged_cents) : '–', s.cost_cents ? euro(s.cost_cents) : '–'] : []), state(s), el('div', { cls: 'bar' }, button('Open', () => openSession(s.id), 'small'), s.source === 'web' && s.status === 'open' && !s.settled_at && s.starts_at.slice(0, 10) >= now ? button('Move', () => moveForm(s), 'small') : null)];
         const heads = ['When', 'Game', '#Players', ...(can('money') ? ['#Charged', '#Costs'] : []), 'Status', ''];
@@ -431,7 +433,7 @@
             el('div', { cls: 'bar' }, button(s.event ? '← All events' : '← All games', () => { location.hash = s.event ? 'events' : 'sessions'; }, 'small'), el('h1', {}, `${s.title}, ${day(s.starts_at)}`)),
             el('p', { cls: 'muted' }, [when(s), [s.venue, s.eircode].filter(Boolean).join(', '), s.source === 'sheet' ? count(s.players, 'player') : `${confirmed.length} of ${s.capacity} places`, money && (s.settled_at ? `${euro(s.charged_cents)} charged` : s.pricing === 'split' ? `${euro(s.pitch_cost_cents)} pitch cost to share` : `${euro(s.price_cents)} each`), s.moved_from && `moved from ${day(s.moved_from)}, ${time(s.moved_from)}`, s.note].filter(Boolean).join(' · '), s.source === 'sheet' ? null : [' · ', el('a', { href: s.where.directions, target: '_blank', rel: 'noopener' }, s.where.exact ? 'Directions' : 'Find on Google Maps')]),
             money && s.event && s.status !== 'cancelled' && s.price_cents ? collection(s) : null,
-            waiting ? el('p', { cls: `game-stage ${enough ? 'is-ready' : ''}` }, el('strong', {}, enough ? 'Enough players. ' : `${confirmed.length} of ${s.min_players} ${s.event ? 'people' : 'players'} needed. `), enough ? `Book the ${s.event ? 'place, then confirm the event' : 'pitch, then confirm the game'}.` : 'Players can register and pay on the website. You’ll get an alert when there are enough.') : null,
+            waiting ? el('p', { cls: `game-stage ${enough ? 'is-ready' : ''}` }, el('strong', {}, enough ? (s.event ? 'Enough people. ' : 'Enough players. ') : `${short(confirmed.length, s)}. `), enough ? `Book the ${s.event ? 'place, then confirm the event' : 'pitch, then confirm the game'}.` : 'Players can register and pay on the website. You’ll get an alert when there are enough.') : null,
             shareable ? el('p', { cls: 'muted' }, 'The link opens this ', s.event ? 'event' : 'game', ' ready to sign up', s.price_cents ? ' and pay. Payments are recorded here by themselves' : '', ': ', el('a', { href: gameLink(s), target: '_blank', rel: 'noopener' }, gameLink(s).replace(/^https?:\/\//, ''))) : null,
             el('div', { cls: 'bar' },
                 waiting && button(s.event ? 'Confirm event' : 'Confirm game', confirmGame, enough ? 'primary' : ''),
@@ -465,7 +467,7 @@
     function invite(s, n = s.players) {
         const waiting = !s.confirmed_at, link = gameLink(s);
         return [s.moved_from ? `NEW TIME: ${s.title}` : s.event ? s.title : waiting ? `Who’s in for ${s.title}?` : `${s.title} is ON!`, `${day(s.starts_at, { weekday: 'long', day: 'numeric', month: 'long' })}, ${when(s)}`, [s.venue, s.eircode].filter(Boolean).join(', '), s.event && s.about,
-            waiting ? (n >= s.min_players ? `${count(n, s.event ? 'person' : 'player', s.event ? 'people' : 'players')} signed up, so we’re booking ${s.event ? 'it' : 'the pitch'}.` : `${n} of ${s.min_players} ${s.event ? 'people' : 'players'} needed so far.${s.event ? '' : ' We book the pitch once we have enough.'}`) : `${s.event ? '' : 'The pitch is booked. '}${n} of ${s.capacity} places taken.`,
+            waiting ? (n >= s.min_players ? `${count(n, s.event ? 'person' : 'player', s.event ? 'people' : 'players')} signed up, so we’re booking ${s.event ? 'it' : 'the pitch'}.` : `${n ? `${n} signed up so far, ` : ''}${count(s.min_players - n, s.event ? `${n ? 'more ' : ''}person` : `${n ? 'more ' : ''}player`, s.event ? `${n ? 'more ' : ''}people` : `${n ? 'more ' : ''}players`)} needed.${s.event ? '' : ' We book the pitch once we have enough.'}`) : `${s.event ? '' : 'The pitch is booked. '}${n} of ${s.capacity} places taken.`,
             `${s.price_cents ? `Sign up and pay ${s.pricing === 'split' ? 'about ' : ''}${euro(s.price_cents)}` : 'Sign up, it’s free'}: ${link}`].filter(Boolean).join('\n');
     }
     const recordForm = (s) => openForm('Place, times and note', [{ name: 'venue', label: 'Where it was played', value: s.venue === 'Not recorded' ? '' : s.venue, full: true }, { name: 'start', label: 'Pitch booked from', type: 'time', value: untimed(s) ? '' : s.starts_at.slice(11) }, { name: 'end', label: 'Until', type: 'time', value: untimed(s) ? '' : s.ends_at.slice(11) }, { name: 'note', label: 'Result or note (optional)', required: false, value: s.note, full: true }],
@@ -1063,14 +1065,14 @@
     }
     const current = () => { const [tab, id] = location.hash.slice(1).split('/'); return allowed().includes(tab) ? [tab, id] : [allowed()[0]]; };
     let ticket = 0;
-    async function render() {
+    async function render({ quiet = false } = {}) {
         const mine = ++ticket;
         const [tab, id] = current();
         for (const b of $('tabs').children) b.toggleAttribute('aria-current', b.dataset.tab === parent(tab));
-        view.classList.add('loading');
+        if (!quiet) view.classList.add('loading');
         try {
             const nodes = [related(tab, id), ...(await TABS[tab][1](id)).flat()].filter(Boolean);
-            if (mine === ticket) view.replaceChildren(...nodes);
+            if (mine === ticket) { view.replaceChildren(...nodes); typed = false; }
         } catch (e) {
             if (mine === ticket) view.replaceChildren(el('p', { cls: 'card error', role: 'alert' }, e.message));
         } finally { if (mine === ticket) view.classList.remove('loading'); }
@@ -1094,7 +1096,12 @@
         if (isAdmin()) return;
         try { const now = await api('GET', '/admin/me'); if (now.can.join() === user.can.join() && now.name === user.name) return; user = now; drawTabs(); render(); } catch { /* next time */ }
     }
-    setInterval(() => { if (user && !$('app').hidden && !document.hidden) { countAlerts(); refreshUser(); } }, 60000);
-    document.addEventListener('visibilitychange', () => { if (user && !$('app').hidden && !document.hidden) refreshUser(); });
+    /** Sign-ups and payments made on the website show on the game screens that are already open: within a minute, or on coming back.
+     *  Never while something is being typed, a list is opened or a window is open, so nothing is lost. */
+    let typed = false; // something on the screen was filled in or changed since it was drawn
+    for (const kind of ['input', 'change']) view.addEventListener(kind, () => { typed = true; });
+    const follow = () => { if (['home', 'sessions', 'events'].includes(parent(current()[0])) && !typed && !dialog.open && !view.querySelector('details[open]') && !(view.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) render({ quiet: true }); };
+    setInterval(() => { if (user && !$('app').hidden && !document.hidden) { countAlerts(); refreshUser(); follow(); } }, 60000);
+    document.addEventListener('visibilitychange', () => { if (user && !$('app').hidden && !document.hidden) { refreshUser(); follow(); } });
     start().catch(showLogin);
 })();
